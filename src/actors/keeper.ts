@@ -20,6 +20,8 @@ export class KeeperBody {
   reach = 0;
   homeX = 0;
   z = 0.35;
+  /** Depth where the keeper wants to be while waiting. */
+  homeZ = 0.35;
 
   private t = 0;
   private dur = 0.4;
@@ -42,7 +44,7 @@ export class KeeperBody {
     this.homeX = x;
     this.x = x;
     this.y = READY_Y;
-    this.z = z;
+    this.z = this.homeZ = z;
     this.tilt = this.tiltTo = 0;
     this.reach = 0;
     this.t = 0;
@@ -50,6 +52,22 @@ export class KeeperBody {
     this.toy.mood = 'smile';
     this.toy.brow = 0.5;
     this.toy.play('keeperReady', { at: Math.random() }).snap();
+  }
+
+  /** Takes over a keeper that is already on the pitch and walks it home: nobody jumps from place to place. */
+  adopt(x: number, z = 0.35): void {
+    const g = this.toy.group;
+    this.state = 'ready';
+    this.homeX = x;
+    this.homeZ = z;
+    this.x = g.position.x;
+    this.z = g.position.z;
+    this.y = READY_Y;
+    this.tilt = this.tiltTo = 0;
+    this.reach = 0;
+    this.t = 0;
+    this.toy.mood = 'smile';
+    if (this.toy.playing !== 'keeperReady') this.toy.play('keeperReady');
   }
 
   get diving(): boolean {
@@ -167,7 +185,11 @@ export class KeeperBody {
   }
 
   update(dt: number): void {
-    if (this.state === 'dive') {
+    if (this.state === 'ready') {
+      this.z += clamp(this.homeZ - this.z, -3.2 * dt, 3.2 * dt);
+      const g = this.toy.group;
+      g.rotation.y -= Math.atan2(Math.sin(g.rotation.y), Math.cos(g.rotation.y)) * Math.min(1, 8 * dt);
+    } else if (this.state === 'dive') {
       if (this.delay > 0) {
         this.delay -= dt;
       } else {

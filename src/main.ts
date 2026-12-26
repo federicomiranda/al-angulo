@@ -2,6 +2,7 @@ import '@fontsource/chango/latin-400.css';
 import '@fontsource-variable/asap/wght.css';
 import './ui/styles.css';
 import { App } from './app';
+import { keepFresh } from './pwa';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const ui = document.querySelector<HTMLElement>('#ui')!;
@@ -21,6 +22,7 @@ async function boot(): Promise<void> {
   if (import.meta.env.DEV) Object.assign(window, { app, stage: app.stage });
   app.stage.engine.start();
   document.body.classList.add('ready');
+  keepFresh(() => app.idle);
   await app.run();
 }
 

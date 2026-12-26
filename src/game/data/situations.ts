@@ -11,7 +11,7 @@ export type GuardRole =
   | 'linea'
   /** Sticks to the runner. */
   | 'marca'
-  /** Runs at whoever has the ball. */
+  /** Runs at whoever has the ball: this is the clock of every pass in open play. */
   | 'presiona';
 
 export interface GuardSpec extends Spot {
@@ -26,7 +26,7 @@ export type Finish =
   | 'control'
   /** Straight at goal, with very little time. */
   | 'primera'
-  /** A header on its own; a low ball becomes a first-time shot. */
+  /** A cross to be headed; a low ball becomes a first-time shot. */
   | 'cabeza'
   /** The team-mate lays it back and the passer shoots. */
   | 'pared';
@@ -34,14 +34,14 @@ export type Finish =
 export interface PassPlan {
   kind: 'pase';
   ball: Spot;
+  /** A dead ball: nobody comes to take it away, so there is no hurry. */
+  still?: boolean;
   /** The passer moves with the ball towards this point, in m/s. */
   carry?: Spot & { speed: number };
   runner: {
     from: Spot;
     path: readonly Spot[];
     speed: number;
-    /** Waits at the end of the run instead of falling offside. */
-    hold?: boolean;
   };
   guards: readonly GuardSpec[];
   finish: Finish;
@@ -93,13 +93,14 @@ export const SITUATIONS: readonly Situation[] = [
     tier: 0,
     play: {
       kind: 'pase',
-      ball: { x: 3, z: 31 },
-      runner: { from: { x: -5.2, z: 25.5 }, path: [{ x: -4.2, z: 21 }, { x: -1.8, z: 12 }], speed: 5.2 },
+      ball: { x: 3, z: 24.1 },
+      runner: { from: { x: -5.2, z: 19.9 }, path: [{ x: -4.2, z: 16.3 }, { x: -1.8, z: 9.3 }], speed: 4.8 },
       guards: [
-        { x: -1.6, z: 21.8, role: 'linea' },
-        { x: 4.2, z: 21.4, role: 'linea' },
-        { x: -7.6, z: 21.6, role: 'marca', from: 0.4 },
-        { x: 0.8, z: 25.6, role: 'linea', from: 0.6 },
+        { x: -1.6, z: 17, role: 'linea' },
+        { x: 4.2, z: 16.6, role: 'linea' },
+        { x: -7.6, z: 16.8, role: 'marca', from: 0.4 },
+        { x: 0.8, z: 19.9, role: 'linea', from: 0.6 },
+        { x: 3.6, z: 18.4, role: 'presiona' },
       ],
       finish: 'control',
       height: 5.4,
@@ -113,13 +114,13 @@ export const SITUATIONS: readonly Situation[] = [
     tier: 0,
     play: {
       kind: 'pase',
-      ball: { x: -1.2, z: 30 },
-      runner: { from: { x: 6, z: 24.5 }, path: [{ x: 4.4, z: 20.8 }, { x: 0.2, z: 12 }], speed: 5.6 },
+      ball: { x: -1.2, z: 23.1 },
+      runner: { from: { x: 6, z: 18.9 }, path: [{ x: 4.4, z: 16.1 }, { x: 0.2, z: 9.2 }], speed: 5.2 },
       guards: [
-        { x: -3.2, z: 21, role: 'linea' },
-        { x: 2.9, z: 20.6, role: 'linea' },
-        { x: 8, z: 21, role: 'marca', from: 0.35 },
-        { x: -0.4, z: 26, role: 'presiona', from: 0.6 },
+        { x: -3.2, z: 16.2, role: 'linea' },
+        { x: 2.9, z: 15.9, role: 'linea' },
+        { x: 8, z: 16.2, role: 'marca', from: 0.35 },
+        { x: -4.8, z: 18.2, role: 'presiona' },
       ],
       finish: 'control',
       height: 5.4,
@@ -128,23 +129,24 @@ export const SITUATIONS: readonly Situation[] = [
   },
   {
     id: 'lateral',
-    name: 'A la espalda del lateral',
-    tip: 'El lateral se cerró. Hay una autopista por afuera.',
+    name: 'Dos contra uno por afuera',
+    tip: 'Esperá que te salga el defensor y dásela al que pasa por afuera.',
     tier: 0,
     play: {
       kind: 'pase',
-      ball: { x: -3, z: 28 },
-      runner: { from: { x: 7.8, z: 26 }, path: [{ x: 9.4, z: 20.5 }, { x: 8, z: 11.5 }], speed: 5.8 },
+      ball: { x: 1.6, z: 21.9 },
+      carry: { x: 2.6, z: 17.2, speed: 2.4 },
+      runner: { from: { x: 6.8, z: 24.1 }, path: [{ x: 9.6, z: 18.3 }, { x: 9, z: 12.4 }, { x: 6.6, z: 8.4 }], speed: 6.1 },
       guards: [
-        { x: 3.2, z: 25.8, role: 'linea' },
-        { x: 1.6, z: 20.4, role: 'linea' },
-        { x: 6.4, z: 21.8, role: 'linea' },
-        { x: 10.6, z: 18.5, role: 'linea', from: 0.45 },
-        { x: -1, z: 24, role: 'presiona', from: 0.6 },
+        { x: 4.4, z: 14.2, role: 'presiona' },
+        { x: -2.2, z: 11.2, role: 'linea' },
+        { x: 3.2, z: 9.2, role: 'linea', from: 0.25 },
+        { x: -4.6, z: 15.7, role: 'linea', from: 0.45 },
+        { x: 11.4, z: 13.9, role: 'marca', from: 0.7 },
       ],
       finish: 'control',
       height: 5.2,
-      cue: 'Por afuera, entre el lateral y la raya',
+      cue: 'Por afuera, al que te pasa por al lado',
     },
   },
   {
@@ -154,14 +156,14 @@ export const SITUATIONS: readonly Situation[] = [
     tier: 0,
     play: {
       kind: 'pase',
-      ball: { x: -5, z: 36 },
-      runner: { from: { x: 6.4, z: 27.6 }, path: [{ x: 3.4, z: 22.4 }, { x: 0.8, z: 19 }], speed: 4.2, hold: true },
+      ball: { x: -5, z: 25.1 },
+      runner: { from: { x: 6.4, z: 19.3 }, path: [{ x: 3.4, z: 15.6 }, { x: 0.8, z: 13.2 }], speed: 3.8 },
       guards: [
-        { x: -2.4, z: 28.6, role: 'linea' },
-        { x: 3, z: 28, role: 'linea' },
-        { x: 0.6, z: 15.4, role: 'linea' },
-        { x: 5.8, z: 16.4, role: 'marca', from: 0.4 },
-        { x: -3.4, z: 32.6, role: 'presiona', from: 0.6 },
+        { x: -2.4, z: 20, role: 'linea' },
+        { x: 3, z: 19.5, role: 'linea' },
+        { x: 0.6, z: 10.8, role: 'linea' },
+        { x: 5.8, z: 11.4, role: 'marca', from: 0.4 },
+        { x: -6.2, z: 19.8, role: 'presiona' },
       ],
       finish: 'control',
       height: 5.6,
@@ -175,16 +177,16 @@ export const SITUATIONS: readonly Situation[] = [
     tier: 0,
     play: {
       kind: 'pase',
-      ball: { x: 4, z: 24.5 },
-      runner: { from: { x: -2.6, z: 18.6 }, path: [{ x: -1, z: 16.8 }], speed: 2.6, hold: true },
+      ball: { x: 4, z: 22.5 },
+      runner: { from: { x: -2.6, z: 17.1 }, path: [{ x: -1, z: 15.5 }], speed: 2.6 },
       guards: [
-        { x: -1.4, z: 14.4, role: 'marca' },
-        { x: 3.4, z: 19.2, role: 'linea' },
-        { x: -5, z: 19.8, role: 'linea', from: 0.35 },
-        { x: 6.4, z: 21.4, role: 'presiona', from: 0.55 },
+        { x: -1.4, z: 13.2, role: 'marca' },
+        { x: 5, z: 15.8, role: 'presiona' },
+        { x: 6.4, z: 12.1, role: 'linea', from: 0.25 },
+        { x: -5, z: 18.2, role: 'linea', from: 0.35 },
       ],
       finish: 'pared',
-      back: { x: 3.6, z: 15.4 },
+      back: { x: 3.6, z: 14.2 },
       height: 4.8,
       cue: 'Al pie del pivote, que te la devuelve',
     },
@@ -197,9 +199,10 @@ export const SITUATIONS: readonly Situation[] = [
     play: {
       kind: 'pase',
       ball: { x: 13.5, z: 4 },
-      runner: { from: { x: 1.4, z: 21 }, path: [{ x: 1.2, z: 11 }], speed: 5, hold: true },
+      runner: { from: { x: 1.4, z: 21 }, path: [{ x: 1.2, z: 11 }], speed: 5 },
       guards: [
-        { x: 6, z: 5, role: 'linea' },
+        { x: 7.2, z: 1.8, role: 'presiona' },
+        { x: 5.4, z: 5.4, role: 'linea' },
         { x: 0.6, z: 5.6, role: 'linea' },
         { x: 6.8, z: 11.6, role: 'linea', from: 0.35 },
         { x: -2.4, z: 11.4, role: 'marca', from: 0.55 },
@@ -217,13 +220,13 @@ export const SITUATIONS: readonly Situation[] = [
     play: {
       kind: 'pase',
       ball: { x: 17, z: 9 },
-      runner: { from: { x: -3, z: 16 }, path: [{ x: -1.4, z: 6 }], speed: 5.8, hold: true },
+      runner: { from: { x: -3, z: 16 }, path: [{ x: -1.4, z: 6 }], speed: 5.8 },
       guards: [
         { x: 8.6, z: 12, role: 'linea' },
         { x: 6.6, z: 5, role: 'linea' },
         { x: 2.4, z: 9.4, role: 'linea' },
         { x: -3.6, z: 9.6, role: 'marca' },
-        { x: 13, z: 8, role: 'presiona', from: 0.6 },
+        { x: 10, z: 4.4, role: 'presiona' },
       ],
       finish: 'primera',
       height: 4.6,
@@ -234,18 +237,18 @@ export const SITUATIONS: readonly Situation[] = [
   // Contras -------------------------------------------------------------------------
   {
     id: 'dosuno',
-    name: 'Dos contra uno',
+    name: 'Contragolpe de a dos',
     tip: 'Queda un solo defensor. Esperalo y soltala a tiempo.',
     tier: 0,
     play: {
       kind: 'pase',
-      ball: { x: 3.2, z: 38 },
-      carry: { x: 2.4, z: 25, speed: 4.6 },
-      runner: { from: { x: -4.4, z: 33.5 }, path: [{ x: -4.2, z: 25 }, { x: -2.6, z: 13 }], speed: 5.4 },
+      ball: { x: 3.2, z: 26.4 },
+      carry: { x: 2.4, z: 17.4, speed: 4.1 },
+      runner: { from: { x: -4.4, z: 23.3 }, path: [{ x: -4.2, z: 17.4 }, { x: -2.6, z: 9 }], speed: 4.9 },
       guards: [
-        { x: -0.2, z: 24, role: 'linea' },
-        { x: 6, z: 43, role: 'presiona', from: 0.45 },
-        { x: -7.4, z: 35, role: 'marca', from: 0.62 },
+        { x: 0.4, z: 16, role: 'presiona' },
+        { x: 0.6, z: 11.1, role: 'linea', from: 0.35 },
+        { x: -7.4, z: 24.4, role: 'marca', from: 0.62 },
       ],
       finish: 'control',
       height: 5,
@@ -260,14 +263,14 @@ export const SITUATIONS: readonly Situation[] = [
     tier: 2,
     play: {
       kind: 'pase',
-      ball: { x: -5, z: 46 },
-      carry: { x: -3.8, z: 35, speed: 5 },
-      runner: { from: { x: 3.4, z: 39 }, path: [{ x: 4.4, z: 29 }, { x: 2.8, z: 15 }], speed: 6 },
+      ball: { x: -5, z: 29.2 },
+      carry: { x: -3.8, z: 22.3, speed: 4.2 },
+      runner: { from: { x: 3.4, z: 24.9 }, path: [{ x: 4.4, z: 18.5 }, { x: 2.8, z: 9.5 }], speed: 5.1 },
       guards: [
-        { x: 0.2, z: 38.6, role: 'linea' },
-        { x: -2.6, z: 31, role: 'linea' },
-        { x: 2.4, z: 28, role: 'linea' },
-        { x: 7, z: 40, role: 'marca', from: 0.5 },
+        { x: 0.2, z: 24.6, role: 'linea' },
+        { x: -3.6, z: 20.6, role: 'presiona' },
+        { x: 2.4, z: 17.8, role: 'linea' },
+        { x: 7, z: 25.5, role: 'marca', from: 0.5 },
       ],
       finish: 'control',
       height: 5.6,
@@ -284,14 +287,14 @@ export const SITUATIONS: readonly Situation[] = [
     tier: 0,
     play: {
       kind: 'pase',
-      ball: { x: -2.6, z: 43 },
-      runner: { from: { x: 4.4, z: 33.4 }, path: [{ x: 4.2, z: 28 }, { x: 2.4, z: 13 }], speed: 6 },
+      ball: { x: -2.6, z: 30.2 },
+      runner: { from: { x: 4.4, z: 23.5 }, path: [{ x: 4.2, z: 19.6 }, { x: 2.4, z: 9.1 }], speed: 5.3 },
       guards: [
-        { x: 1.6, z: 37, role: 'linea' },
-        { x: -3.4, z: 30.4, role: 'linea' },
-        { x: 1.4, z: 29.8, role: 'linea' },
-        { x: 6.6, z: 30.4, role: 'linea', from: 0.3 },
-        { x: -1.4, z: 38, role: 'presiona', from: 0.6 },
+        { x: 1.6, z: 26, role: 'linea' },
+        { x: -3.4, z: 21.3, role: 'linea' },
+        { x: 1.4, z: 20.9, role: 'linea' },
+        { x: 6.6, z: 21.3, role: 'linea', from: 0.3 },
+        { x: -4.6, z: 24.8, role: 'presiona' },
       ],
       finish: 'control',
       height: 6,
@@ -306,14 +309,14 @@ export const SITUATIONS: readonly Situation[] = [
     tier: 1,
     play: {
       kind: 'pase',
-      ball: { x: 15, z: 37 },
-      runner: { from: { x: -12, z: 31 }, path: [{ x: -11.4, z: 24 }, { x: -8.6, z: 17 }], speed: 4.6, hold: true },
+      ball: { x: 15, z: 26 },
+      runner: { from: { x: -12, z: 21.8 }, path: [{ x: -11.4, z: 16.9 }, { x: -8.6, z: 12 }], speed: 4.2 },
       guards: [
-        { x: 6.4, z: 34.6, role: 'linea' },
-        { x: 11, z: 33.6, role: 'presiona' },
-        { x: 2, z: 29, role: 'linea' },
-        { x: -4, z: 23.6, role: 'linea' },
-        { x: -9.4, z: 19, role: 'marca', from: 0.55 },
+        { x: 6.4, z: 24.4, role: 'linea' },
+        { x: 10.2, z: 20.9, role: 'presiona' },
+        { x: 2, z: 20.4, role: 'linea' },
+        { x: -4, z: 16.6, role: 'linea' },
+        { x: -9.4, z: 13.4, role: 'marca', from: 0.55 },
       ],
       finish: 'control',
       height: 6,
@@ -328,13 +331,13 @@ export const SITUATIONS: readonly Situation[] = [
     play: {
       kind: 'pase',
       ball: { x: 19, z: 13 },
-      runner: { from: { x: -7.4, z: 14 }, path: [{ x: -5.4, z: 9.6 }, { x: -2.6, z: 5.6 }], speed: 4.6, hold: true },
+      runner: { from: { x: -7.4, z: 14 }, path: [{ x: -5.4, z: 9.6 }, { x: -2.6, z: 5.6 }], speed: 4.6 },
       guards: [
         { x: 9.4, z: 12.6, role: 'linea' },
         { x: 3.6, z: 6, role: 'linea' },
         { x: 0.2, z: 7.4, role: 'linea' },
         { x: -4, z: 8.4, role: 'marca', from: 0.4 },
-        { x: 15, z: 11, role: 'presiona', from: 0.55 },
+        { x: 11.4, z: 8.4, role: 'presiona' },
       ],
       finish: 'cabeza',
       height: 4.6,
@@ -348,14 +351,15 @@ export const SITUATIONS: readonly Situation[] = [
     tier: 0,
     play: {
       kind: 'pase',
-      ball: { x: 16, z: 23 },
-      runner: { from: { x: -2.6, z: 17.4 }, path: [{ x: -1, z: 7.4 }], speed: 4.6, hold: true },
+      ball: { x: 16, z: 21.2 },
+      still: true,
+      runner: { from: { x: -2.6, z: 16 }, path: [{ x: -1, z: 6.8 }], speed: 4.6 },
       guards: [
-        { x: 7.6, z: 20.4, role: 'linea' },
-        { x: 4.4, z: 13.6, role: 'linea' },
-        { x: 1.4, z: 13, role: 'linea' },
-        { x: -3.4, z: 13.4, role: 'marca', from: 0.3 },
-        { x: 7.4, z: 13.8, role: 'linea', from: 0.5 },
+        { x: 7.6, z: 18.8, role: 'linea' },
+        { x: 4.4, z: 12.5, role: 'linea' },
+        { x: 1.4, z: 12, role: 'linea' },
+        { x: -3.4, z: 12.3, role: 'marca', from: 0.3 },
+        { x: 7.4, z: 12.7, role: 'linea', from: 0.5 },
       ],
       finish: 'cabeza',
       height: 4.8,
@@ -370,7 +374,8 @@ export const SITUATIONS: readonly Situation[] = [
     play: {
       kind: 'pase',
       ball: { x: 27.4, z: 0.6 },
-      runner: { from: { x: 2, z: 12.5 }, path: [{ x: 3.6, z: 5.2 }], speed: 4.6, hold: true },
+      still: true,
+      runner: { from: { x: 2, z: 12.5 }, path: [{ x: 3.6, z: 5.2 }], speed: 4.6 },
       guards: [
         { x: 16.8, z: 5.2, role: 'linea' },
         { x: 1, z: 4.6, role: 'linea' },
@@ -392,7 +397,8 @@ export const SITUATIONS: readonly Situation[] = [
     play: {
       kind: 'pase',
       ball: { x: 27.4, z: 0.6 },
-      runner: { from: { x: -9, z: 13 }, path: [{ x: -4, z: 6.2 }], speed: 4.8, hold: true },
+      still: true,
+      runner: { from: { x: -9, z: 13 }, path: [{ x: -4, z: 6.2 }], speed: 4.8 },
       guards: [
         { x: 16.4, z: 5, role: 'linea' },
         { x: 4.6, z: 4, role: 'linea' },

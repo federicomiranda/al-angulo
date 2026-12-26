@@ -1,6 +1,6 @@
 import { h, icon } from './dom';
 import type { Kit } from '../game/data/teams';
-import { jerseyIcon } from '../world/textures';
+import { jerseyIcon } from '../world/kits';
 
 export const jersey = (kit: Kit, cls = '', number?: number): HTMLImageElement =>
   h('img', { class: `jersey ${cls}`.trim(), src: jerseyIcon(kit, number), alt: '', draggable: 'false' });

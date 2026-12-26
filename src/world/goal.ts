@@ -1,13 +1,11 @@
 import {
   BufferAttribute,
   BufferGeometry,
-  CylinderGeometry,
   DoubleSide,
   Group,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  SphereGeometry,
 } from 'three';
 import type { NetPush } from '../physics/ball';
 import { BAR_Y, NET_BOTTOM_D, NET_TOP_D, POST_R, POST_X } from '../physics/constants';
@@ -27,32 +25,25 @@ export class Goal {
   constructor() {
     const b = new Batch();
     const white = '#ffffff';
-    for (const s of [-1, 1]) {
-      b.add(new CylinderGeometry(POST_R, POST_R, BAR_Y, 20), white, [s * POST_X, BAR_Y / 2, 0]);
-      b.add(new SphereGeometry(POST_R, 16, 12), white, [s * POST_X, BAR_Y, 0]);
-    }
-    b.add(new CylinderGeometry(POST_R, POST_R, POST_X * 2, 20), white, [0, BAR_Y, 0], [0, 0, Math.PI / 2]);
-    this.frame = new Mesh(b.build(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.28, envMapIntensity: 1 }));
+    const w = POST_R * 2;
+    for (const s of [-1, 1]) b.box(w, BAR_Y + POST_R, w, white, [s * POST_X, (BAR_Y + POST_R) / 2, 0]);
+    b.box(POST_X * 2 - w, w, w, white, [0, BAR_Y, 0]);
+    this.frame = new Mesh(b.build(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, envMapIntensity: 1.1, emissive: '#ffffff', emissiveIntensity: 0.12 }));
     this.frame.castShadow = true;
     this.frame.receiveShadow = true;
     this.group.add(this.frame);
 
     const back = new Batch();
-    const grey = '#c9d6e2';
-    const r = 0.032;
+    const grey = '#c3ccd2';
+    const r = 0.06;
+    const dz = NET_BOTTOM_D - NET_TOP_D;
     for (const s of [-1, 1]) {
-      back.add(new CylinderGeometry(r, r, NET_TOP_D, 8), grey, [s * POST_X, BAR_Y, -NET_TOP_D / 2], [Math.PI / 2, 0, 0]);
-      const dz = NET_BOTTOM_D - NET_TOP_D;
-      back.add(
-        new CylinderGeometry(r, r, Math.hypot(dz, BAR_Y), 8),
-        grey,
-        [s * POST_X, BAR_Y / 2, -(NET_TOP_D + NET_BOTTOM_D) / 2],
-        [Math.atan2(dz, BAR_Y), 0, 0],
-      );
-      back.add(new CylinderGeometry(r, r, NET_BOTTOM_D, 8), grey, [s * POST_X, r, -NET_BOTTOM_D / 2], [Math.PI / 2, 0, 0]);
+      back.box(r, r, NET_TOP_D, grey, [s * POST_X, BAR_Y, -NET_TOP_D / 2]);
+      back.box(r, Math.hypot(dz, BAR_Y), r, grey, [s * POST_X, BAR_Y / 2, -(NET_TOP_D + NET_BOTTOM_D) / 2], [Math.atan2(dz, BAR_Y), 0, 0]);
+      back.box(r, r, NET_BOTTOM_D, grey, [s * POST_X, r / 2, -NET_BOTTOM_D / 2]);
     }
-    back.add(new CylinderGeometry(r, r, POST_X * 2, 8), grey, [0, r, -NET_BOTTOM_D], [0, 0, Math.PI / 2]);
-    const support = new Mesh(back.build(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }));
+    back.box(POST_X * 2, r, r, grey, [0, r / 2, -NET_BOTTOM_D]);
+    const support = new Mesh(back.build(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
     support.castShadow = true;
     this.group.add(support);
 

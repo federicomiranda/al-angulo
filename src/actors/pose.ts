@@ -19,8 +19,8 @@ export const JOINTS = [
 export type Joint = (typeof JOINTS)[number];
 export type E = readonly [number, number, number];
 
-/** Joint angles in radians. `up` and `fwd` move the hips in metres. */
-export type Pose = Partial<Record<Joint, E>> & { up?: number; fwd?: number };
+/** Joint angles in radians. `up` and `fwd` move the hips in metres and `reach` lengthens the arms, as a share. */
+export type Pose = Partial<Record<Joint, E>> & { up?: number; fwd?: number; reach?: number };
 
 /*
  * Conventions, with the character looking at +z and L on its own left (+x):
@@ -46,7 +46,7 @@ export interface Clip {
 }
 
 export function mixPose(a: Pose, b: Pose, k: number): Pose {
-  const out: Pose = { up: lerp(a.up ?? 0, b.up ?? 0, k), fwd: lerp(a.fwd ?? 0, b.fwd ?? 0, k) };
+  const out: Pose = { up: lerp(a.up ?? 0, b.up ?? 0, k), fwd: lerp(a.fwd ?? 0, b.fwd ?? 0, k), reach: lerp(a.reach ?? 0, b.reach ?? 0, k) };
   for (const j of JOINTS) {
     const p = a[j] ?? REST[j];
     const q = b[j] ?? REST[j];
@@ -62,7 +62,7 @@ export function mixPose(a: Pose, b: Pose, k: number): Pose {
 
 const flip = (e: E | undefined): E | undefined => (e ? [e[0], -e[1], -e[2]] : undefined);
 export function mirror(p: Pose): Pose {
-  const out: Pose = { up: p.up, fwd: p.fwd };
+  const out: Pose = { up: p.up, fwd: p.fwd, reach: p.reach };
   const put = (j: Joint, e: E | undefined): void => {
     if (e) out[j] = e;
   };
@@ -228,11 +228,23 @@ const keeperArms = (a: number): Pose => ({
   foreR: [-0.95, 0, 0.1],
 });
 
+/**
+ * Arms overhead go out and then up, like a goalpost: the head is a wide block
+ * and nothing may cross it. `reach` is what the flight adds to their length.
+ */
+const overhead = (out: number, inward: number, reach: number): Pose => ({
+  armL: [0, 0, Math.PI - out],
+  armR: [0, 0, out - Math.PI],
+  foreL: [0, 0, out + inward],
+  foreR: [0, 0, -out - inward],
+  reach,
+});
+
 const HOLD_HEAD: Pose = {
-  armL: [-1.9, 0, 0.75],
-  armR: [-1.9, 0, -0.75],
-  foreL: [-1.6, 0, -0.6],
-  foreR: [-1.6, 0, 0.6],
+  armL: [-0.55, 0, 2.0],
+  armR: [-0.55, 0, -2.0],
+  foreL: [0, 0, 1.42],
+  foreR: [0, 0, -1.42],
 };
 const HANDS_ON_HIPS: Pose = {
   armL: [0.35, 0, 0.72],
@@ -249,10 +261,10 @@ const DIVE: [number, Pose][] = [
       // Pushes off the near leg while the far one is still folding.
       spine: [0.1, 0, -0.2],
       head: [-0.1, 0, -0.15],
-      armL: [-2.1, 0, 0.75],
-      armR: [-1.7, 0, -0.35],
-      foreL: [-0.55, 0, 0],
-      foreR: [-0.8, 0, 0],
+      armL: [-0.3, 0, 1.75],
+      armR: [-0.4, 0, -1.5],
+      foreL: [-0.3, 0, 0.5],
+      foreR: [-0.4, 0, -0.6],
       legL: [-0.75, 0, 0.3],
       shinL: [1.15, 0, 0],
       legR: [-0.15, 0, -0.35],
@@ -265,10 +277,7 @@ const DIVE: [number, Pose][] = [
     {
       spine: [-0.06, 0, -0.06],
       head: [-0.22, 0, -0.1],
-      armL: [-2.95, 0, 0.16],
-      armR: [-2.75, 0, -0.1],
-      foreL: [-0.08, 0, 0],
-      foreR: [-0.16, 0, 0],
+      ...overhead(0.62, 0.1, 0.3),
       legL: [-0.95, 0, 0.12],
       shinL: [1.35, 0, 0],
       footL: [0.4, 0, 0],
@@ -282,10 +291,7 @@ const DIVE: [number, Pose][] = [
     {
       spine: [-0.12, 0, 0.02],
       head: [-0.25, 0, -0.06],
-      armL: [-3.02, 0, 0.1],
-      armR: [-3.0, 0, -0.1],
-      foreL: [-0.04, 0, 0],
-      foreR: [-0.05, 0, 0],
+      ...overhead(0.58, 0.16, 0.42),
       legL: [-0.55, 0, 0.08],
       shinL: [1.0, 0, 0],
       footL: [0.55, 0, 0],
@@ -454,8 +460,8 @@ export const CLIPS = {
     shinR: [0.5, 0, 0],
     footL: [0.4, 0, 0],
     footR: [0.4, 0, 0],
-    armL: [-2.7, 0, 0.1],
-    foreL: [-1.6, 0, 0],
+    armL: [0, 0, 2.3],
+    foreL: [0, 0, 1.1],
     armR: [-0.5, 0, 0.1],
     foreR: [-0.9, 0, 0.3],
   })),
@@ -499,10 +505,10 @@ export const CLIPS = {
     head: [0.02, s(a) * 0.1, 0],
     ...stand('L', 0.2, 0.36 + s(a) * 0.02, 0.07),
     ...stand('R', 0.2, 0.36 - s(a) * 0.02, 0.07),
-    armL: [-0.42, 0, -0.16],
-    armR: [-0.42, 0, 0.16],
-    foreL: [-0.42, 0, -0.38],
-    foreR: [-0.42, 0, 0.38],
+    armL: [-0.56, 0, -0.1],
+    armR: [-0.56, 0, 0.1],
+    foreL: [-0.3, 0, -0.42],
+    foreR: [-0.3, 0, 0.42],
   }), true),
   wallJump: keys(0.7, [
     [0, { up: -0.16, legL: [-0.7, 0, 0], legR: [-0.7, 0, 0], shinL: [1.2, 0, 0], shinR: [1.2, 0, 0], spine: [0.2, 0, 0] }],
@@ -511,10 +517,10 @@ export const CLIPS = {
       {
         spine: [-0.06, 0, 0],
         head: [-0.2, 0, 0],
-        armL: [-0.42, 0, -0.16],
-        armR: [-0.42, 0, 0.16],
-        foreL: [-0.42, 0, -0.38],
-        foreR: [-0.42, 0, 0.38],
+        armL: [-0.56, 0, -0.1],
+        armR: [-0.56, 0, 0.1],
+        foreL: [-0.3, 0, -0.42],
+        foreR: [-0.3, 0, 0.42],
         legL: [0.15, 0, 0],
         legR: [0.15, 0, 0],
         shinL: [0.5, 0, 0],
@@ -523,7 +529,7 @@ export const CLIPS = {
         footR: [0.6, 0, 0],
       },
     ],
-    [0.7, { armL: [-0.42, 0, -0.16], armR: [-0.42, 0, 0.16], foreL: [-0.42, 0, -0.38], foreR: [-0.42, 0, 0.38] }],
+    [0.7, { armL: [-0.56, 0, -0.1], armR: [-0.56, 0, 0.1], foreL: [-0.3, 0, -0.42], foreR: [-0.3, 0, 0.42] }],
   ]),
 
   /** Celebrations */
@@ -533,8 +539,8 @@ export const CLIPS = {
       up: j * 0.42,
       spine: [-0.12 * j, 0, 0],
       head: [-0.25 * j, 0, 0],
-      armR: [-3.0, 0, -0.22 - j * 0.1],
-      foreR: [-0.35 + j * 0.3, 0, 0],
+      armR: [-0.15, 0, -2.3 - j * 0.12],
+      foreR: [0, 0, -0.75 + j * 0.05],
       armL: [-0.5, 0, 0.5],
       foreL: [-1.6, 0, 0],
       legL: [-0.25 + j * 0.45, 0, 0.1],
@@ -552,10 +558,7 @@ export const CLIPS = {
       up: j * 0.13,
       spine: [-0.1, 0, s(a) * 0.05],
       head: [-0.3, 0, 0],
-      armL: [-2.85, 0, 0.2],
-      armR: [-2.85, 0, -0.2],
-      foreL: [-0.3, 0, -0.1],
-      foreR: [-0.3, 0, 0.1],
+      ...overhead(0.6, 0.45, 0.75),
       ...stand('L', 0.35 - j * 0.3, 0.6 - j * 0.45, 0.12),
       ...stand('R', 0.35 - j * 0.3, 0.6 - j * 0.45, 0.12),
     };
@@ -581,8 +584,8 @@ export const CLIPS = {
     ...stand('R', 0.22, 0.36, 0.18, 0.12),
     armL: [-0.7, 0, 1.75],
     armR: [-0.7, 0, -1.75],
-    foreL: [-0.2, 0, 1.85],
-    foreR: [-0.2, 0, -1.85],
+    foreL: [-0.2, 0, 1.72],
+    foreR: [-0.2, 0, -1.72],
   }), true),
   dance: loop(0.96, (a) => ({
     up: Math.abs(s(a)) * 0.05,
@@ -593,10 +596,10 @@ export const CLIPS = {
     legR: [-0.35 - Math.max(0, -s(a)) * 0.6, 0, -0.12],
     shinL: [0.6 + Math.max(0, s(a)) * 0.6, 0, 0],
     shinR: [0.6 + Math.max(0, -s(a)) * 0.6, 0, 0],
-    armL: [-1.0 - s(a) * 0.8, 0, 0.45],
+    armL: [-1.0 - s(a) * 0.8, 0, 0.6],
     footL: [-0.25, 0, -0.12],
     footR: [-0.25, 0, 0.12],
-    armR: [-1.0 + s(a) * 0.8, 0, -0.45],
+    armR: [-1.0 + s(a) * 0.8, 0, -0.6],
     foreL: [-1.5, 0, 0],
     foreR: [-1.5, 0, 0],
   }), true),
@@ -690,10 +693,10 @@ export const CLIPS = {
       0,
       {
         spine: [0.08, 0, 0],
-        armL: [-2.2, 0, 0.4],
-        armR: [-2.2, 0, -0.4],
-        foreL: [-0.6, 0, 0],
-        foreR: [-0.6, 0, 0],
+        armL: [-0.3, 0, 1.6],
+        armR: [-0.3, 0, -1.6],
+        foreL: [-0.3, 0, 0.6],
+        foreR: [-0.3, 0, -0.6],
         legL: [-0.6, 0, 0.1],
         legR: [-0.4, 0, -0.1],
         shinL: [1.0, 0, 0],
@@ -705,10 +708,7 @@ export const CLIPS = {
       {
         spine: [-0.14, 0, 0],
         head: [-0.32, 0, 0],
-        armL: [-2.95, 0, 0.12],
-        armR: [-2.95, 0, -0.12],
-        foreL: [-0.1, 0, 0],
-        foreR: [-0.1, 0, 0],
+        ...overhead(0.56, 0.2, 0.42),
         legL: [0.14, 0, 0.1],
         legR: [-0.7, 0, -0.08],
         shinL: [0.3, 0, 0],

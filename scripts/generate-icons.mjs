@@ -31,73 +31,64 @@ const png = (w, h, rgba) => {
 };
 
 const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
-const INK = hex('#16324f');
+const INK = hex('#1d2f38');
 const WHITE = [255, 255, 255];
-const SOL = hex('#ffd02e');
+const SOL = hex('#f4c23c');
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-const segment = (x, y, ax, ay, bx, by) => {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy));
-  return Math.hypot(x - ax - dx * t, y - ay - dy * t);
-};
-
-const PHI = (1 + Math.sqrt(5)) / 2;
-const SPOTS = [
-  [0, 1, PHI], [0, -1, PHI], [0, 1, -PHI], [0, -1, -PHI], [1, PHI, 0], [-1, PHI, 0],
-  [1, -PHI, 0], [-1, -PHI, 0], [PHI, 0, 1], [-PHI, 0, 1], [PHI, 0, -1], [-PHI, 0, -1],
-].map((v) => {
-  const l = Math.hypot(...v);
-  // Tilted a little so it does not look like a clip-art ball.
-  const [x, y, z] = v.map((c) => c / l);
-  const a = 0.38;
-  const b = -0.3;
-  const y1 = y * Math.cos(a) - z * Math.sin(a);
-  const z1 = y * Math.sin(a) + z * Math.cos(a);
-  return [x * Math.cos(b) + z1 * Math.sin(b), y1, -x * Math.sin(b) + z1 * Math.cos(b)];
-});
+/** The ball, cube by cube: `.` nothing, `w` white, `k` black. */
+const BALL = [
+  '...wwwww...',
+  '..kkwwwkk..',
+  '.kkwwwwwkk.',
+  'wwwwkkkwwww',
+  'wwwkkkkkwww',
+  'wwwkkkkkwww',
+  'wwwkkkkkwww',
+  'wwwwkkkwwww',
+  '.kkwwwwwkk.',
+  '..kkwwwkk..',
+  '...wwwww...',
+];
+const N = BALL.length;
+const cell = (x, y) => BALL[y]?.[x] ?? '.';
+/** How big each cube is on the icon, and where the ball starts. */
+const CUBE = 0.05;
+const AT = [0.285, 0.265];
 
 /** Colour at a point, with x and y in 0..1. A ball tucked in the top corner. */
 function paint(x, y, zoom) {
   const u = (x - 0.5) / zoom + 0.5;
   const v = (y - 0.5) / zoom + 0.5;
-  let c = mix(hex('#4f97cf'), hex('#a9d4ec'), clamp(y * 1.3));
-  if (v > 0.8) c = Math.floor((u + 2) * 5) % 2 ? hex('#3f9f62') : hex('#338a52');
+  // Sky and grass in flat steps
+  let c = mix(hex('#5f9fc4'), hex('#a4c6d6'), clamp(Math.floor(y * 8) / 6));
+  if (v > 0.84) c = Math.floor((u + 2) * 6) % 2 ? hex('#2f8a4d') : hex('#287d44');
 
   // Net
-  if (u > 0.2 && v > 0.2 && v < 0.8) {
-    const g = 0.085;
-    const near = (t) => Math.abs((((t - 0.2) % g) + g) % g - g / 2);
-    if (near(u + v * 0.12) < 0.0065 || near(v) < 0.0065) c = mix(c, WHITE, 0.62);
+  if (u > 0.2 && v > 0.2 && v < 0.84) {
+    const g = 0.104;
+    const line = (t) => (((t - 0.13) % g) + g) % g < 0.013;
+    if (line(u) || line(v)) c = mix(c, WHITE, 0.5);
   }
-  // Post and crossbar, outlined
-  const frame = Math.min(segment(u, v, 0.2, 0.2, 0.2, 0.83), segment(u, v, 0.2, 0.2, 1.6, 0.2));
-  if (frame < 0.066) c = INK;
-  if (frame < 0.043) c = WHITE;
+  // Post and crossbar: square beams with an outline
+  const beam = (grow) => (u > 0.115 - grow && u < 0.2 + grow && v > 0.115 - grow && v < 0.84 + (grow ? 0.02 : 0)) || (v > 0.115 - grow && v < 0.2 + grow && u > 0.115 - grow);
+  if (beam(0.024)) c = INK;
+  if (beam(0)) c = v > 0.175 && u > 0.2 ? hex('#d5dde0') : u > 0.175 && v > 0.2 ? hex('#d5dde0') : WHITE;
 
-  // Curved trail
-  const t = clamp((0.98 - v) / 0.5);
-  const cx = 0.93 - 0.3 * t - 0.25 * t * (1 - t);
-  const w = 0.012 + 0.085 * t;
-  if (v > 0.5 && v < 1 && Math.abs(u - cx) < w) c = SOL;
+  // Trail: blocks that climb to the ball
+  for (const [tx, ty, size] of [[0.9, 0.93, 0.05], [0.845, 0.85, 0.07], [0.775, 0.765, 0.095]]) if (Math.max(Math.abs(u - tx), Math.abs(v - ty)) < size / 2 + 0.012) c = SOL;
 
   // Ball
-  const bx = (u - 0.56) / 0.27;
-  const by = (v - 0.51) / 0.27;
-  const r = Math.hypot(bx, by);
-  if (r < 1.1) c = INK;
-  if (r < 1) {
-    const n = [bx, -by, Math.sqrt(1 - r * r)];
-    let first = -1;
-    let second = -1;
-    for (const s of SPOTS) {
-      const k = n[0] * s[0] + n[1] * s[1] + n[2] * s[2];
-      if (k > first) [first, second] = [k, first];
-      else if (k > second) second = k;
-    }
-    const light = 0.8 + 0.25 * clamp(n[0] * -0.4 + n[1] * 0.7 + n[2] * 0.5);
-    c = first > 0.925 || first - second < 0.028 ? INK : WHITE.map((k) => Math.min(255, k * light));
+  const bx = (u - AT[0]) / CUBE;
+  const by = (v - AT[1]) / CUBE;
+  const rim = 0.5;
+  for (const [ox, oy] of [[0, 0], [rim, 0], [-rim, 0], [0, rim], [0, -rim], [rim, rim], [-rim, rim], [rim, -rim], [-rim, -rim]]) if (cell(Math.floor(bx + ox), Math.floor(by + oy)) !== '.') c = INK;
+  const [cx, cy] = [Math.floor(bx), Math.floor(by)];
+  const k = cell(cx, cy);
+  if (k !== '.') {
+    // Light from the top left, one tone per cube.
+    const light = 1.03 - ((cx + cy) / (2 * N)) * 0.2 - ((cx + cy) % 2) * 0.025;
+    c = (k === 'k' ? hex('#24333f') : [250, 252, 252]).map((q) => Math.min(255, q * light));
   }
   return c;
 }

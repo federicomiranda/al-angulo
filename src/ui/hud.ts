@@ -19,8 +19,8 @@ const el = <K extends keyof SVGElementTagNameMap>(name: K, cls: string, attrs: R
   return e;
 };
 
-/** Which way each dive mark points, in degrees from straight up. */
-const DIVE_ARROWS = [-45, 0, 45, -105, 180, 105];
+/** The key that dives to each panel of the goal, as they sit on the keyboard. */
+const PANEL_KEYS = ['Q', 'W', 'E', 'A', 'S', 'D'];
 
 /** Everything drawn over the pitch while a play is running. */
 export class Hud {
@@ -34,10 +34,12 @@ export class Hud {
   private readonly meterValue = h('b');
   private readonly meterName = h('small');
   private readonly meterTag = h('div.meter-tag', this.meterValue, this.meterName);
+  private readonly meterGoal = h('span.meter-goal', { hidden: true });
   private readonly meterBar = h(
     'div.meter-bar',
     h('span.meter-red', { style: { height: `${(1 - RED_ZONE) * 100}%` } }),
     this.meterFill,
+    this.meterGoal,
     ...[25, 50, 75].map((v) => h('span.meter-tick', { style: { bottom: `${v}%` } })),
   );
   private readonly meter = h('div.meter', { 'aria-hidden': 'true' }, h('span.meter-end', '100'), this.meterBar, h('span.meter-end', '0'), this.meterTag);
@@ -65,35 +67,50 @@ export class Hud {
   private readonly backBtn = h('button.reaim', { type: 'button', hidden: true }, icon('retry'), 'Apuntar de nuevo');
   private readonly ghost = h('div.ghost', { hidden: true }, icon('hand'));
 
-  private readonly dives: SVGGElement[] = [];
+  private readonly panelBoxes: SVGPolygonElement[] = [];
+  private readonly panelKeys: SVGTextElement[] = [];
+  private readonly panelGroup = el('g', 'zones');
+  private readonly spotMark = el('g', 'dive-spot');
+
+  // Headers: a ring that closes on the ball, and where it is aimed.
+  private readonly head = el('g', 'head');
+  private readonly headGoal = el('circle', 'head-goal');
+  private readonly headRing = el('circle', 'head-ring');
+  private readonly headAim = el('g', 'head-aim');
+  private readonly headWord = h('div.head-word');
   private readonly windArrow = icon('arrow');
   private readonly windText = h('b');
   private readonly windBox = h('div.wind', { hidden: true }, this.windArrow, h('div', this.windText, h('small', 'viento')));
   private readonly leftBtn = h('button.nudge.left', { type: 'button', 'aria-label': ADJ.left }, icon('back'));
   private readonly rightBtn = h('button.nudge.right', { type: 'button', 'aria-label': ADJ.right }, icon('next'));
   private readonly pipFrame = h('div.pip', { hidden: true });
-  private readonly timerFill = h('i');
-  private readonly timerBox = h('div.shot-clock', { hidden: true }, this.timerFill);
+  private readonly pressFill = h('i');
+  private readonly pressWord = h('b');
+  private readonly pressBox = h('div.pressure', { hidden: true, role: 'meter', 'aria-label': 'Presión' }, icon('alert'), h('div.pressure-in', h('div.pressure-text', h('span', 'Presión'), this.pressWord), h('div.pressure-bar', this.pressFill)));
+  private pressed = 0;
   private toastTimer = 0;
 
   constructor(parent: HTMLElement) {
     this.band.append(this.bandLine, this.bandFrom, this.bandKnob);
     this.svg.append(this.band);
     for (let i = 0; i < 6; i++) {
-      const g = el('g', 'dive');
-      const inner = el('g', 'dive-in');
-      const turn = el('g', '', { transform: `rotate(${DIVE_ARROWS[i]})` });
-      turn.append(el('path', 'dive-arrow', { d: 'M0 7V-6M-5.500 -1L0 -6.500L5.500 -1' }));
-      inner.append(el('circle', 'dive-dot', { r: '17' }), turn);
-      g.append(inner);
-      this.dives.push(g);
-      this.svg.append(g);
+      const box = el('polygon', 'zone');
+      const key = el('text', 'zone-key');
+      key.textContent = PANEL_KEYS[i]!;
+      this.panelBoxes.push(box);
+      this.panelKeys.push(key);
+      this.panelGroup.append(box, key);
     }
+    this.spotMark.append(el('circle', '', { r: '20' }), el('path', '', { d: 'M-29 0H-12M12 0H29M0 -29V-12M0 12V29' }));
+    this.headAim.append(el('circle', '', { r: '17' }), el('path', '', { d: 'M-26 0H-9M9 0H26M0 -26V-9M0 9V26' }));
+    this.head.append(this.headAim, this.headGoal, this.headRing);
+    this.svg.append(this.panelGroup, this.spotMark, this.head);
     this.root.append(
       this.svg,
       this.top,
       this.windBox,
-      this.timerBox,
+      this.pressBox,
+      this.headWord,
       this.pipFrame,
       this.meter,
       this.strikeBox,
@@ -119,10 +136,12 @@ export class Hud {
     this.pull(null);
     this.strike(null);
     this.guide(null);
-    this.zones(null);
+    this.panels(null);
+    this.diveSpot(null);
+    this.header(null);
     this.adjust(null);
     this.pip(null);
-    this.timer(null);
+    this.pressure(null);
     this.wind(null);
     this.toastBox.className = 'toast';
   }
@@ -167,6 +186,15 @@ export class Hud {
     this.meter.classList.toggle('warm', v > 0.68 && v <= RED_ZONE);
   }
 
+  /** A stretch of the meter to stop at, 0..1. The meter stays in view while it is set. */
+  powerGoal(range: readonly [number, number] | null): void {
+    this.meterGoal.hidden = !range;
+    this.meter.classList.toggle('goal', !!range);
+    if (!range) return;
+    this.meterGoal.style.bottom = `${range[0] * 100}%`;
+    this.meterGoal.style.height = `${(range[1] - range[0]) * 100}%`;
+  }
+
   /** The elastic between where the finger landed and where it is now. */
   pull(from: Point | null, to?: Point): void {
     this.band.classList.toggle('on', !!from);
@@ -204,31 +232,81 @@ export class Hud {
   }
 
   /** A ghost hand that shows the gesture of each step to new players. */
-  guide(step: 'pull' | 'strike' | null, at?: Point, size = 100): void {
+  guide(step: 'pull' | 'strike' | 'spot' | null, at?: Point, size = 100, sway = true): void {
     this.ghost.hidden = !step;
     if (!step || !at) return;
     this.ghost.className = `ghost ${step}`;
     this.ghost.style.setProperty('--gx', `${at.x}px`);
     this.ghost.style.setProperty('--gy', `${at.y}px`);
     this.ghost.style.setProperty('--gs', `${size}px`);
+    this.ghost.style.setProperty('--gw', sway ? `${size * -0.4}px` : '0px');
   }
 
   // Keeping -------------------------------------------------------------------
 
-  zones(at: Point[] | null): void {
-    this.dives.forEach((g, i) => {
-      const p = at?.[i];
-      g.classList.toggle('on', !!p);
-      g.classList.remove('picked', 'dim');
-      if (p) g.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+  /** Six panels over the mouth of the goal, each one given by its corners on the screen. */
+  panels(at: readonly (readonly Point[])[] | null, keys = false, mark: ZoneId | null = null): void {
+    this.panelGroup.classList.toggle('on', !!at);
+    if (!at) {
+      for (const p of this.panelBoxes) p.classList.remove('picked', 'dim', 'mark');
+      return;
+    }
+    this.panelBoxes.forEach((p, i) => {
+      const c = at[i]!;
+      p.setAttribute('points', c.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' '));
+      p.classList.toggle('mark', mark === i);
+      const k = this.panelKeys[i]!;
+      k.style.display = keys ? '' : 'none';
+      if (!keys) return;
+      // Tucked in the outer corner, away from the kicker and the ball.
+      const q = c[i < 3 ? (i === 2 ? 1 : 0) : i === 5 ? 2 : 3]!;
+      const m = { x: c.reduce((a, r) => a + r.x, 0) / 4, y: c.reduce((a, r) => a + r.y, 0) / 4 };
+      k.setAttribute('x', (q.x + (m.x - q.x) * 0.26).toFixed(1));
+      k.setAttribute('y', (q.y + (m.y - q.y) * 0.4).toFixed(1));
     });
   }
 
-  pickZone(i: ZoneId): void {
-    this.dives.forEach((g, k) => {
-      g.classList.toggle('picked', k === i);
-      g.classList.toggle('dim', k !== i);
+  pickPanel(i: ZoneId): void {
+    this.panelBoxes.forEach((p, k) => {
+      p.classList.toggle('picked', k === i);
+      p.classList.toggle('dim', k !== i);
     });
+  }
+
+  /** Where the gloves are going in free-tap mode. */
+  diveSpot(at: Point | null, mark = false): void {
+    this.spotMark.classList.toggle('mark', mark);
+    this.spotMark.classList.toggle('on', !!at);
+    if (at) this.spotMark.setAttribute('transform', `translate(${at.x.toFixed(1)} ${at.y.toFixed(1)})`);
+  }
+
+  // Headers -------------------------------------------------------------------
+
+  /** `k` goes from 1 to 0 as the ring closes on the ball. */
+  header(o: { ball: Point; r: number; k: number; clean: boolean; aim: Point | null; done: boolean } | null): void {
+    this.head.classList.toggle('on', !!o);
+    if (!o) {
+      this.headWord.classList.remove('on');
+      return;
+    }
+    const set = (e: SVGElement, r: number): void => {
+      e.setAttribute('cx', o.ball.x.toFixed(1));
+      e.setAttribute('cy', o.ball.y.toFixed(1));
+      e.setAttribute('r', r.toFixed(1));
+    };
+    set(this.headGoal, o.r);
+    set(this.headRing, o.r + Math.min(150, innerHeight * 0.2) * o.k);
+    this.head.classList.toggle('clean', o.clean);
+    this.head.classList.toggle('done', o.done);
+    this.headAim.classList.toggle('on', !!o.aim);
+    if (o.aim) this.headAim.setAttribute('transform', `translate(${o.aim.x.toFixed(1)} ${o.aim.y.toFixed(1)})`);
+    this.headWord.style.transform = `translate(${o.ball.x.toFixed(0)}px, ${(o.ball.y + o.r + 18).toFixed(0)}px) translateX(-50%)`;
+  }
+
+  /** One word about the timing, next to the ball. */
+  headed(word: string, good: boolean): void {
+    this.headWord.textContent = word;
+    this.headWord.className = `head-word on ${good ? 'good' : 'bad'}`;
   }
 
   // Around the pitch ------------------------------------------------------------
@@ -273,10 +351,21 @@ export class Hud {
     });
   }
 
-  timer(k: number | null): void {
-    this.timerBox.hidden = k === null;
-    if (k === null) return;
-    this.timerFill.style.transform = `scaleX(${Math.max(0, k).toFixed(3)})`;
-    this.timerBox.classList.toggle('hurry', k < 0.35);
+  /** How close the tackle is, 0..1, and what to do about it. */
+  pressure(k: number | null, verb = 'Pasala'): void {
+    this.pressBox.hidden = k === null;
+    if (k === null) {
+      this.pressed = 0;
+      return;
+    }
+    const v = Math.min(1, Math.max(0, k));
+    this.pressFill.style.transform = `scaleX(${v.toFixed(3)})`;
+    this.pressBox.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+    const stage = v > 0.72 ? 3 : v > 0.4 ? 2 : 1;
+    if (stage === this.pressed) return;
+    this.pressed = stage;
+    this.pressBox.classList.toggle('mid', stage === 2);
+    this.pressBox.classList.toggle('hurry', stage === 3);
+    this.pressWord.textContent = stage === 3 ? `¡${verb} ya!` : stage === 2 ? 'Se acerca' : 'Tranqui';
   }
 }

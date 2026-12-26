@@ -1,13 +1,13 @@
 import { clamp, lerp, v3, type V3 } from '../core/math';
 import { MAX_SIDE_SPIN } from '../physics/constants';
-import { flyTo } from '../physics/solver';
 
 /**
  * The two-step kick shared by penalties, free kicks and passes.
  *
  * Step 1 gives an `Aim`: where the kick points and how hard it goes.
  * Step 2 gives a `Strike`: the spot of the ball the boot meets.
- * `launchKick` turns both into a velocity and a spin, always the same way.
+ * `launchKick` turns both into a velocity and a spin, always the same way: no
+ * help, no luck. What the preview shows is what the ball does.
  */
 export interface Aim {
   /** 0..1, shown to the player as 0-100. */
@@ -25,12 +25,13 @@ export interface Strike {
 export interface ShotStats {
   power: number;
   curl: number;
+  /** Steadier leg in the red zone and a longer preview. */
   precision: number;
 }
 
 export const BASE_STATS: ShotStats = { power: 1, curl: 1, precision: 1 };
 
-/** Power above this starts to spray the shot. */
+/** Power above this makes the aim tremble. */
 export const RED_ZONE = 0.9;
 /** Weaker pulls are read as a change of mind. */
 export const MIN_POWER = 0.06;
@@ -43,13 +44,12 @@ const DEG = Math.PI / 180;
 export const kickSpeed = (power: number, stats: ShotStats = BASE_STATS): number => (7 + 26 * clamp(power)) * lerp(1, stats.power, 0.8);
 
 /**
- * Launch angle for a contact height. Under the ball lifts it, the middle is a
- * flat drive and the top keeps it on the grass.
+ * Launch angle for a contact height, straight lines all the way: every bit
+ * lower lifts the same. The middle is a drive and the top hugs the grass.
  */
 export function loftOf(y: number): number {
   const v = clamp(y, -1, 1);
-  if (v >= 0) return lerp(7.5, 0.5, Math.pow(v, 0.8)) * DEG;
-  return (7.5 + 25.5 * Math.pow(-v, 1.2)) * DEG;
+  return (v >= 0 ? lerp(8, 0.5, v) : lerp(8, 35, -v)) * DEG;
 }
 
 /** Horizontal unit vector of a direction. Yaw 0 looks at the goal (-z), positive turns right (+x). */
@@ -63,12 +63,17 @@ export interface Spin {
   side: number;
 }
 
-/** Hitting the right side of the ball bends it left, and the other way round. */
+/** The very middle is dry, so a clean hit flies straight. */
+const DRY = 0.06;
+
+/**
+ * Hitting the right side of the ball bends it left, and the other way round.
+ * Balls struck from below roll forward in the air and dip after the wall,
+ * except at the very bottom, where they float like a chip.
+ */
 export function spinOf(s: Strike, stats: ShotStats = BASE_STATS): Spin {
-  const bend = Math.sign(s.x) * Math.pow(clamp(Math.abs(s.x)), 1.15);
-  // The middle has a small dead zone: a clean hit is a dry one.
-  const side = Math.abs(s.x) < 0.07 ? 0 : bend * MAX_SIDE_SPIN * stats.curl;
-  const top = s.y >= 0 ? lerp(2, 44, s.y) : lerp(2, 9, clamp(-s.y));
+  const side = Math.sign(s.x) * clamp((Math.abs(s.x) - DRY) / (1 - DRY)) * MAX_SIDE_SPIN * stats.curl;
+  const top = s.y >= 0 ? lerp(12, 50, clamp(s.y)) : 12 + 32 * Math.sin(Math.PI * clamp(-s.y * 0.95));
   return { top, side };
 }
 
@@ -94,55 +99,23 @@ export interface Kick {
   strike: Strike;
 }
 
-export interface KickError {
-  yaw: number;
-  loft: number;
-  /** Relative change of speed. */
-  speed: number;
-}
-
 /** `base` is the yaw the camera looks along when the aim is centred. */
-export function launchKick(aim: Aim, strike: Strike, base: number, stats: ShotStats = BASE_STATS, error: KickError = NO_ERROR): Kick {
-  const yaw = base + aim.az + error.yaw;
-  const loft = loftOf(strike.y) + error.loft;
-  const speed = kickSpeed(aim.power, stats) * (1 + error.speed);
+export function launchKick(aim: Aim, strike: Strike, base: number, stats: ShotStats = BASE_STATS): Kick {
+  const yaw = base + aim.az;
+  const loft = loftOf(strike.y);
+  const speed = kickSpeed(aim.power, stats);
   const spin = spinOf(strike, stats);
   return { v: velocity(yaw, loft, speed), w: spinVector(yaw, spin), speed, yaw, loft, spin, aim, strike };
 }
-const NO_ERROR: KickError = { yaw: 0, loft: 0, speed: 0 };
-
-/** Human error of a kick. Only the red zone and the edges of the ball hurt. */
-export function kickError(aim: Aim, strike: Strike, stats: ShotStats, noise: () => number): KickError {
-  const wild = clamp((aim.power - RED_ZONE) / (1 - RED_ZONE));
-  const edge = clamp((Math.hypot(strike.x, strike.y) - 0.72) / 0.28);
-  const k = (0.0042 + wild * 0.014 + edge * 0.005) / stats.precision;
-  return { yaw: noise() * k, loft: noise() * k * 0.8 + (wild * 0.012) / stats.precision, speed: noise() * 0.008 };
-}
-
-const ROOF = 2.18;
-const WIDE = 3.4;
 
 /**
- * Gentle help near the frame: what would sail a little over or wide is pulled
- * back part of the way. Way over is still way over. Read in still air on
- * purpose, so beating the wind stays up to the player.
+ * The price of the red zone: the leg trembles and the aim swings, in plain
+ * sight, until the player lets go. Radians to add at a given second.
  */
-export function assistShot(p0: V3, k: Kick): Kick {
-  const still = v3();
-  const end = flyTo(0, p0, k.v, k.w, still, undefined, 2.6);
-  if (!end.hit) return k;
-  const dist = Math.max(1, Math.hypot(end.x - p0.x, p0.z));
-  let { yaw, loft } = k;
-  const over = end.y - ROOF;
-  if (over > 0) loft -= Math.atan((over - squash(over, 0.34)) / dist);
-  const wide = Math.abs(end.x) - WIDE;
-  if (wide > 0 && wide < 3) yaw -= (Math.sign(end.x) * (wide - squash(wide, 0.35))) / dist;
-  if (yaw === k.yaw && loft === k.loft) return k;
-  return { ...k, yaw, loft, v: velocity(yaw, loft, k.speed), w: spinVector(yaw, k.spin) };
+export function tremble(power: number, t: number, stats: ShotStats = BASE_STATS): number {
+  const wild = clamp((power - RED_ZONE) / (1 - RED_ZONE));
+  return (wild * 0.05 * (Math.sin(t * 7.3) + 0.45 * Math.sin(t * 12.1 + 1))) / stats.precision;
 }
-
-/** Grows slower than its input, less so the further it gets. */
-const squash = (v: number, k: number): number => v * lerp(k, 1, clamp(v / 4));
 
 // Step 1: the pull ------------------------------------------------------------
 

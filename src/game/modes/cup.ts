@@ -7,7 +7,7 @@ import { resultScreen } from '../../ui/screens/result';
 import { CUP_PRIZES, ROUND_NAMES, createCup, cupLevel, finishRound, rivalOf, type CupState } from '../cup';
 import { BOOTS } from '../data/shop';
 import { keeperKit, rivalKit, teamById } from '../data/teams';
-import { DefendPlay } from '../plays/defend';
+import { DefendPlay, keepHint } from '../plays/defend';
 import { Podium } from '../plays/podium';
 import { ShootPlay } from '../plays/shoot';
 import { Shootout } from '../shootout';
@@ -119,6 +119,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
       keeperKit: keeperKit(me.kit, away),
       level,
       fans,
+      mode: () => save.data.keeper,
     });
     shoot.setVisible(false);
     defend.setVisible(false);
@@ -157,7 +158,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
         };
         await shoot.take();
       } else {
-        const hint = save.data.seen.keep ? null : 'Tocá o deslizá hacia donde querés volar. Ojo: a veces miente';
+        const hint = save.data.seen.keep ? null : keepHint(save.data.keeper);
         defend.onOutcome = (r) => {
           so.add(r.outcome === 'gol');
           board.update(so.kicks, null, note);

@@ -5,10 +5,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  ConeGeometry,
-  CylinderGeometry,
   Group,
-  IcosahedronGeometry,
   InstancedBufferAttribute,
   InstancedMesh,
   Mesh,
@@ -17,11 +14,9 @@ import {
   Object3D,
   PlaneGeometry,
   ShaderMaterial,
-  SphereGeometry,
   Sprite,
   SpriteMaterial,
 } from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { damp, makeRng, pick, range } from '../core/math';
 import { Batch } from './batch';
@@ -39,6 +34,9 @@ interface Seat {
 const ROW_H = 0.55;
 const ROW_D = 0.95;
 const TRAPO_ROW = 3;
+const COVER_ROWS = 4;
+/** Length of one board. The next one starts right after it. */
+const AD_W = 7.06;
 const FAN_SKINS = ['#c9ab97', '#b8937b', '#9c7a65', '#725747'];
 /** Everything in the stands is pulled towards this grey-blue. */
 const HAZE = new Color('#63727d');
@@ -46,19 +44,16 @@ const DUSK = new Color('#36425f');
 const hush = (hex: string, k: number, dim = 1, haze = HAZE): Color => new Color(hex).lerp(haze, k).multiplyScalar(dim);
 const hushed = (hex: string, k: number, dim = 1): string => `#${hush(hex, k, dim).getHexString()}`;
 
+/** A torso and a head: two blocks. */
 function fanGeometry(): BufferGeometry {
-  const body = new CylinderGeometry(0.13, 0.25, 0.52, 6, 1, true);
-  body.translate(0, 0.26, 0);
-  const shoulders = new SphereGeometry(0.16, 6, 2, 0, Math.PI * 2, 0, Math.PI / 2);
-  shoulders.translate(0, 0.5, 0);
-  const head = new SphereGeometry(0.2, 7, 5);
-  head.translate(0, 0.76, 0);
-  const parts = [body, shoulders, head].map((g, i) => {
-    const flat = g.index ? g.toNonIndexed() : g;
-    flat.deleteAttribute('uv');
-    const n = flat.getAttribute('position').count;
-    flat.setAttribute('aHead', new BufferAttribute(new Float32Array(n).fill(i === 2 ? 1 : 0), 1));
-    return flat;
+  const body = new BoxGeometry(0.46, 0.5, 0.3);
+  body.translate(0, 0.25, 0);
+  const head = new BoxGeometry(0.32, 0.3, 0.3);
+  head.translate(0, 0.65, 0);
+  const parts = [body, head].map((g, i) => {
+    g.deleteAttribute('uv');
+    g.setAttribute('aHead', new BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(i), 1));
+    return g;
   });
   const g = mergeGeometries(parts);
   if (!g) throw new Error('No se pudo armar la hinchada');
@@ -87,7 +82,7 @@ class Crowd {
     const c = new Color();
     for (let i = 0; i < n; i++) {
       phase[i] = rng() * Math.PI * 2;
-      c.copy(hush(pick(FAN_SKINS, rng), haze === DUSK ? 0.6 : 0.42, dim, haze));
+      c.copy(hush(pick(FAN_SKINS, rng), haze === DUSK ? 0.78 : 0.74, dim, haze));
       skin.set([c.r, c.g, c.b], i * 3);
     }
     geo.setAttribute('aPhase', new InstancedBufferAttribute(phase, 1));
@@ -111,16 +106,16 @@ class Crowd {
           '#include <begin_vertex>',
           `#include <begin_vertex>
           float beat = uTime * (5.2 + sin(aPhase * 3.0) * 1.3) + aPhase;
-          transformed.y += abs(sin(beat)) * (0.035 + uJump * 0.42);
-          transformed.x += sin(beat * 0.5) * (0.03 + uJump * 0.08) * position.y;`,
+          transformed.y += abs(sin(beat)) * (0.02 + uJump * 0.42);
+          transformed.x += sin(beat * 0.5) * (0.012 + uJump * 0.05) * position.y;`,
         );
     };
     this.mesh = new InstancedMesh(geo, mat, n);
     const o = new Object3D();
     seats.forEach((s, i) => {
-      o.position.set(s.x + range(-0.08, 0.08, rng), s.y, s.z);
-      o.rotation.y = s.yaw + range(-0.25, 0.25, rng);
-      o.scale.setScalar(range(1.0, 1.25, rng));
+      o.position.set(s.x, s.y, s.z);
+      o.rotation.y = s.yaw;
+      o.scale.setScalar(range(0.95, 1.12, rng));
       o.updateMatrix();
       this.mesh.setMatrixAt(i, o.matrix);
     });
@@ -132,7 +127,7 @@ class Crowd {
     const rng = makeRng(5);
     const c = new Color();
     for (let i = 0; i < this.mesh.instanceMatrix.count; i++) {
-      c.copy(hush(pick(colors, rng), 0.76, this.dim, this.haze)).multiplyScalar(range(0.86, 1.08, rng));
+      c.copy(hush(pick(colors, rng), 0.86, this.dim, this.haze)).multiplyScalar(range(0.92, 1.05, rng));
       this.mesh.setColorAt(i, c);
     }
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
@@ -166,9 +161,12 @@ function sky(theme: Theme): Mesh {
         float h = clamp(d.y, 0.0, 1.0);
         vec3 c = mix(low, mid, smoothstep(0.0, 0.2, h));
         c = mix(c, top, smoothstep(0.16, 0.72, h));
-        vec3 s = normalize(vec3(-0.42, 0.3, -0.86));
-        float k = max(dot(d, s), 0.0);
-        c += sun * (pow(k, 420.0) * 1.0 + pow(k, 14.0) * 0.1) * (1.0 - night * 0.55);
+        // A square sun with a faint square halo.
+        vec3 s = normalize(vec3(-0.5, 0.36, -0.79));
+        vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), s));
+        float side = max(abs(dot(d, r)), abs(dot(d, cross(s, r)))) + step(dot(d, s), 0.0);
+        c = mix(c, sun, (1.0 - step(0.085, side)) * 0.22 * (1.0 - night * 0.5));
+        c = mix(c, sun, (1.0 - step(0.055, side)) * 0.85);
         if (night > 0.5) {
           vec2 g = floor(vec2(atan(d.z, d.x) * 90.0, d.y * 120.0));
           c += vec3(step(0.9955, hash(g))) * smoothstep(0.12, 0.4, h) * 0.8;
@@ -177,7 +175,7 @@ function sky(theme: Theme): Mesh {
         #include <colorspace_fragment>
       }`,
   });
-  const m = new Mesh(new SphereGeometry(240, 32, 20), mat);
+  const m = new Mesh(new BoxGeometry(280, 280, 280), mat);
   m.frustumCulled = false;
   m.renderOrder = -10;
   return m;
@@ -204,7 +202,7 @@ export class Stadium {
     const behindSeats: Seat[] = [];
     const [rowsBack, rowsSide, rowsFar] = spec.rows;
 
-    this.stand(behind, behindSeats, { cx: 0, cz: -9.6, len: 50, yaw: 0, rows: rowsBack, trapos: rowsBack > 6 ? [-14.5, 14.5] : [] });
+    this.stand(behind, behindSeats, { cx: 0, cz: -9.6, len: 50, yaw: 0, rows: rowsBack, trapos: rowsBack > 6 ? [-14.5, 14.5] : [], cover: 7.4 });
     this.stand(front, seats, { cx: -PITCH_HALF_W - 5.2, cz: 33, len: 66, yaw: Math.PI / 2, rows: rowsSide });
     this.stand(front, seats, { cx: PITCH_HALF_W + 5.2, cz: 33, len: 66, yaw: -Math.PI / 2, rows: rowsSide });
     this.stand(front, seats, { cx: 0, cz: PITCH_LEN + 7, len: 50, yaw: Math.PI, rows: rowsFar });
@@ -242,7 +240,7 @@ export class Stadium {
   private stand(
     b: Batch,
     seats: Seat[],
-    o: { cx: number; cz: number; len: number; yaw: number; rows: number; trapos?: number[] },
+    o: { cx: number; cz: number; len: number; yaw: number; rows: number; trapos?: number[]; cover?: number },
   ): void {
     const { spec } = this;
     const cos = Math.cos(o.yaw);
@@ -258,16 +256,20 @@ export class Stadium {
     const secW = o.len / sections;
     const base = 0.9;
 
-    b.add(new BoxGeometry(o.len + 1.2, base + 0.35, 0.4), spec.walls, at(0, (base + 0.35) / 2, 0.35), rot);
+    b.box(o.len + 1.2, base + 0.35, 0.4, spec.walls, at(0, (base + 0.35) / 2, 0.35), rot);
     for (let r = 0; r < o.rows; r++) {
       const y = base + r * ROW_H;
       const z = -r * ROW_D - ROW_D / 2;
       // One long bench per row: two close tones, no patchwork.
-      b.add(new BoxGeometry(o.len, ROW_H + 0.1, ROW_D), spec.seats[r % 2]!, at(0, y - ROW_H / 2, z), rot);
-      const step = 0.8;
+      b.box(o.len, ROW_H + 0.1, ROW_D, spec.seats[r % 2]!, at(0, y - ROW_H / 2, z), rot);
+      // Right behind the goal the seats are covered: a plain, dark backdrop for the net.
+      const covered = o.cover && r < COVER_ROWS ? o.cover : 0;
+      if (covered) b.box(covered * 2, ROW_H + 0.12, ROW_D + 0.04, hushed(spec.seats[1], 0.1, 0.62), at(0, y - ROW_H / 2, z), rot);
+      const step = 0.92;
       for (let x = -o.len / 2 + 0.6; x < o.len / 2 - 0.4; x += step) {
         const inSection = (((x + o.len / 2) % secW) + secW) % secW;
         if (inSection < 0.5 || inSection > secW - 0.5) continue;
+        if (Math.abs(x) < covered + 0.35) continue;
         // Leaves room for the banners hanging over these rows.
         if (o.trapos?.some((t) => Math.abs(x - t) < 4.4) && r >= TRAPO_ROW && r < TRAPO_ROW + 4) continue;
         const [sx, sy, sz] = at(x, y, z + 0.1);
@@ -278,35 +280,38 @@ export class Stadium {
     const depth = o.rows * ROW_D;
     if (spec.barrio) return;
     // Plain side walls, a back wall and a thin roof that hangs from behind.
-    for (const s of [-1, 1]) b.add(new BoxGeometry(0.5, top + 0.4, depth + 0.4), spec.walls, at(s * (o.len / 2 + 0.4), (top + 0.4) / 2, -depth / 2), rot);
+    for (const s of [-1, 1]) b.box(0.5, top + 0.4, depth + 0.4, spec.walls, at(s * (o.len / 2 + 0.4), (top + 0.4) / 2, -depth / 2), rot);
     const roofY = top + 2.7;
-    b.add(new BoxGeometry(o.len + 1.3, roofY, 0.4), hushed(spec.walls, 0.35, 0.82), at(0, roofY / 2, -depth - 0.3), rot);
+    b.box(o.len + 1.3, roofY, 0.4, hushed(spec.walls, 0.35, 0.82), at(0, roofY / 2, -depth - 0.3), rot);
     // Lighter than its edge: it is only ever seen from below, in its own shade.
-    b.add(new BoxGeometry(o.len + 2, 0.28, depth + 1.4), hushed(spec.roof, 0, 2.1), at(0, roofY, -depth / 2 - 0.2), rot);
-    b.add(new BoxGeometry(o.len + 2, 0.5, 0.18), hushed(spec.roof, 0.1, 1.12), at(0, roofY - 0.05, 0.42), rot);
+    b.box(o.len + 2, 0.28, depth + 1.4, hushed(spec.roof, 0, 2.1), at(0, roofY, -depth / 2 - 0.2), rot);
+    b.box(o.len + 2, 0.5, 0.18, hushed(spec.roof, 0.1, 1.12), at(0, roofY - 0.05, 0.42), rot);
   }
 
   private farGoal(b: Batch): void {
-    for (const s of [-1, 1]) b.add(new CylinderGeometry(0.08, 0.08, 2.5, 10), '#ffffff', [s * 3.74, 1.25, PITCH_LEN]);
-    b.add(new CylinderGeometry(0.08, 0.08, 7.6, 10), '#ffffff', [0, 2.5, PITCH_LEN], [0, 0, Math.PI / 2]);
+    for (const s of [-1, 1]) b.box(0.15, 2.6, 0.15, '#ffffff', [s * 3.74, 1.3, PITCH_LEN]);
+    b.box(7.4, 0.15, 0.15, '#ffffff', [0, 2.52, PITCH_LEN]);
     for (const x of [-PITCH_HALF_W, PITCH_HALF_W])
       for (const z of [0, PITCH_LEN]) {
-        b.add(new CylinderGeometry(0.03, 0.03, 1.5, 6), '#ffffff', [x, 0.75, z]);
-        b.add(new BoxGeometry(0.5, 0.34, 0.03), '#c9564c', [x + 0.26, 1.32, z]);
+        b.box(0.06, 1.5, 0.06, '#ffffff', [x, 0.75, z]);
+        b.box(0.48, 0.32, 0.04, '#c9564c', [x + 0.27, 1.32, z]);
       }
   }
 
-  /** Hills, trees and the painted houses of the neighbourhood. */
+  /** Stepped hills, square trees and the painted houses of the neighbourhood. */
   private surroundings(b: Batch, spec: StadiumSpec): void {
     const rng = makeRng(41);
     const { theme } = spec;
     const night = theme.night;
-    const mul = (hex: string): string => hushed(hex, night ? 0.45 : 0.62, night ? 0.45 : 1.08);
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + range(-0.1, 0.1, rng);
-      const r = range(120, 150, rng);
-      const s = range(22, 38, rng);
-      b.add(new SphereGeometry(1, 14, 8), theme.far, [Math.cos(a) * r, -6, 40 + Math.sin(a) * r], [0, 0, 0], [s, s * range(0.45, 0.7, rng), s]);
+    const mul = (hex: string): string => hushed(hex, night ? 0.5 : 0.8, night ? 0.45 : 1.25);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + range(-0.1, 0.1, rng);
+      const r = range(105, 125, rng);
+      const w = range(26, 44, rng);
+      const x = Math.cos(a) * r;
+      const z = 40 + Math.sin(a) * r;
+      const step = range(4, 6, rng);
+      for (let k = 0; k < 3; k++) b.box(w * (1 - k * 0.28), step, w * (1 - k * 0.28), theme.far, [x, step * (k + 0.5), z]);
     }
     const houseColors = ['#ff8a7a', '#ffd166', '#6cc5f5', '#8fdc8a', '#c9a2ff', '#fff3df', '#ff9f5a'];
     const houses = spec.barrio ? 34 : 26;
@@ -316,32 +321,26 @@ export class Stadium {
       const r = near + range(0, 12, rng);
       const x = Math.cos(a) * r * 1.02;
       const z = 38 + Math.sin(a) * (r + 18);
-      const w = range(5, 8, rng);
-      const h = range(4.5, spec.barrio ? 8 : 13, rng);
-      const yaw = Math.atan2(-x, 38 - z);
-      const color = mul(pick(houseColors, rng));
-      b.add(new RoundedBoxGeometry(w, h, w, 2, 0.35), color, [x, h / 2, z], [0, yaw, 0]);
-      b.add(new ConeGeometry(w * 0.82, 2.4, 4), mul('#b5604c'), [x, h + 1.1, z], [0, yaw + Math.PI / 4, 0]);
-      const fx = Math.sin(yaw);
-      const fz = Math.cos(yaw);
-      for (let wy = 1.7; wy < h - 0.8; wy += 2.1) {
-        for (const o of [-1, 1]) {
-          b.add(
-            new BoxGeometry(1, 1.1, 0.2),
-            night ? '#c9ae74' : '#c4ced2',
-            [x + fx * (w / 2) + fz * o * w * 0.24, wy, z + fz * (w / 2) - fx * o * w * 0.24],
-            [0, yaw, 0],
-          );
-        }
-      }
+      const w = Math.round(range(5, 8, rng));
+      const h = Math.round(range(4.5, spec.barrio ? 8 : 13, rng));
+      b.box(w, h, w, mul(pick(houseColors, rng)), [x, h / 2, z]);
+      const roof = mul('#b5604c');
+      b.box(w + 0.8, 0.8, w + 0.8, roof, [x, h + 0.4, z]);
+      b.box(w * 0.62, 0.8, w * 0.62, roof, [x, h + 1.2, z]);
+      // Windows on the wall that looks at the pitch.
+      const sideways = Math.abs(x) > Math.abs(z - 38);
+      const fx = sideways ? -Math.sign(x) : 0;
+      const fz = sideways ? 0 : -Math.sign(z - 38);
+      for (let wy = 1.7; wy < h - 0.8; wy += 2.1)
+        for (const o of [-1, 1])
+          b.box(sideways ? 0.2 : 1, 1, sideways ? 1 : 0.2, night ? '#c9ae74' : '#bccace', [x + (fx * w) / 2 + (sideways ? 0 : o * w * 0.24), wy, z + (fz * w) / 2 + (sideways ? o * w * 0.24 : 0)]);
     }
     const treeColors = ['#3d7a50', '#4c8757', '#35704c', '#5f8f55'];
     const tree = (x: number, z: number, s: number): void => {
-      b.add(new CylinderGeometry(0.22 * s, 0.32 * s, 2.2 * s, 7), mul('#8a5a3a'), [x, 1.1 * s, z]);
-      const col = mul(pick(treeColors, rng));
-      b.add(new IcosahedronGeometry(1.5 * s, 2), col, [x, 3.1 * s, z], [0, 0, 0], [1, 1.08, 1]);
-      b.add(new IcosahedronGeometry(1.0 * s, 2), col, [x + 0.95 * s, 2.6 * s, z + 0.3 * s]);
-      b.add(new IcosahedronGeometry(0.9 * s, 2), col, [x - 0.9 * s, 2.7 * s, z - 0.2 * s]);
+      b.box(0.55 * s, 1.6 * s, 0.55 * s, mul('#8a5a3a'), [x, 0.8 * s, z]);
+      const leaf = pick(treeColors, rng);
+      b.box(2.3 * s, 1.5 * s, 2.3 * s, mul(leaf), [x, 2.2 * s, z]);
+      b.box(1.5 * s, 1.1 * s, 1.5 * s, hushed(leaf, night ? 0.5 : 0.76, night ? 0.5 : 1.4), [x, 3.5 * s, z]);
     };
     // Corners, where the stands leave a gap.
     for (const [cx, cz] of [
@@ -359,12 +358,12 @@ export class Stadium {
     const mat = new MeshLambertMaterial({ map: adsTexture() });
     const make = (list: { x: number; z: number; yaw: number }[], offset: number, blank = -1): Mesh => {
       const parts = list.map((p, i) => {
-        const g = new RoundedBoxGeometry(6.9, 0.92, 0.2, 2, 0.08);
+        const g = new BoxGeometry(AD_W, 0.92, 0.2);
         const uv = g.getAttribute('uv');
         const pos = g.getAttribute('position');
         const ad = blank === i ? 0 : 1 + ((i + offset) % (ADS.length - 1));
         for (let k = 0; k < uv.count; k++) {
-          const u = pos.getX(k) / 6.9 + 0.5;
+          const u = pos.getX(k) / AD_W + 0.5;
           const v = pos.getY(k) / 0.92 + 0.5;
           uv.setXY(k, u, 1 - (ad + 1 - v) / ADS.length);
         }
@@ -395,15 +394,9 @@ export class Stadium {
   private banners(rowsBack: number): void {
     const mat = new MeshLambertMaterial({ map: traposTexture(), side: 2 });
     const place = (i: number, x: number, y: number, z: number, yaw: number, w: number, parent: Group): void => {
-      const g = new PlaneGeometry(w, w * 0.25, 12, 1);
+      const g = new PlaneGeometry(w, w * 0.25);
       const uv = g.getAttribute('uv');
-      const pos = g.getAttribute('position');
-      for (let k = 0; k < uv.count; k++) {
-        uv.setY(k, 1 - (i + 1 - uv.getY(k)) / TRAPOS.length);
-        // Hangs a little, like a real sheet tied at both ends.
-        pos.setY(k, pos.getY(k) - 0.22 * (1 - Math.pow((pos.getX(k) / w) * 2, 2)));
-      }
-      g.computeVertexNormals();
+      for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / TRAPOS.length);
       const m = new Mesh(g, mat);
       m.position.set(x, y, z);
       m.rotation.y = yaw;
@@ -432,9 +425,9 @@ export class Stadium {
       [38, 74],
     ] as const) {
       const h = 21;
-      b.add(new CylinderGeometry(0.28, 0.5, h, 10), this.spec.walls, [x, h / 2, z]);
+      b.box(0.7, h, 0.7, hushed(this.spec.walls, 0.3), [x, h / 2, z]);
       const yaw = Math.atan2(-x, 25 - z);
-      b.add(new RoundedBoxGeometry(5, 3, 0.6, 2, 0.2), this.spec.roof, [x, h + 1, z], [0.25, yaw, 0]);
+      b.box(5, 3, 0.6, this.spec.roof, [x, h + 1, z], [0, yaw, 0]);
       lamps.push([x + Math.sin(yaw) * 0.6, h + 1, z + Math.cos(yaw) * 0.6]);
     }
     this.group.add(new Mesh(b.build(), new MeshLambertMaterial({ vertexColors: true })));
@@ -443,7 +436,7 @@ export class Stadium {
       const yaw = Math.atan2(-x, 25 - z);
       for (let i = -1; i <= 1; i++)
         for (const j of [-0.65, 0.65])
-          bulb.add(new CylinderGeometry(0.55, 0.55, 0.2, 14), '#ffffff', [x + Math.cos(yaw) * i * 1.5, y + j, z - Math.sin(yaw) * i * 1.5], [Math.PI / 2 + 0.25, 0, -yaw]);
+          bulb.box(1.05, 1.05, 0.2, '#ffffff', [x + Math.cos(yaw) * i * 1.5, y + j, z - Math.sin(yaw) * i * 1.5], [0, yaw, 0]);
     }
     this.group.add(new Mesh(bulb.build(), new MeshBasicMaterial({ color: theme.night ? '#ffffff' : '#d9ddd6' })));
     if (!theme.night) return;
@@ -456,21 +449,19 @@ export class Stadium {
     }
   }
 
+  /** Flat slabs, barely lighter than the sky. */
   private makeClouds(theme: Theme): Mesh {
     const b = new Batch();
     const rng = makeRng(17);
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2;
-      const r = range(105, 150, rng);
-      const cx = Math.cos(a) * r;
-      const cz = 30 + Math.sin(a) * r;
-      const cy = range(38, 66, rng);
-      const s = range(4, 7.5, rng);
-      for (let k = 0; k < 5; k++) {
-        const o = (k - 2) * s * 0.85;
-        const size = s * (1.1 - Math.abs(k - 2) * 0.24);
-        b.add(new IcosahedronGeometry(size, 2), theme.cloud, [cx - Math.sin(a) * o, cy + range(0, s * 0.3, rng), cz + Math.cos(a) * o], [0, 0, 0], [1, 0.72, 1]);
-      }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.3;
+      const r = range(95, 125, rng);
+      const x = Math.cos(a) * r;
+      const y = range(36, 58, rng);
+      const z = 30 + Math.sin(a) * r;
+      const s = range(5, 9, rng);
+      b.box(s * 3.2, s * 0.5, s * 1.6, theme.cloud, [x, y, z]);
+      b.box(s * 1.8, s * 0.5, s * 1.1, theme.cloud, [x + s * range(-0.5, 0.5, rng), y + s * 0.5, z]);
     }
     const mat = new MeshLambertMaterial({ vertexColors: true, emissive: new Color(theme.cloud), emissiveIntensity: theme.night ? 0.08 : 0.5, fog: false });
     return new Mesh(b.build(), mat);
@@ -491,7 +482,7 @@ export class Stadium {
     this.time += dt;
     this.crowd.update(dt);
     this.sideCrowd.update(dt);
-    this.clouds.rotation.y = this.time * 0.0025;
+    this.clouds.position.x = Math.sin(this.time * 0.012) * 14;
   }
 
   dispose(): void {

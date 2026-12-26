@@ -1,97 +1,90 @@
-import { Color, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3, type Texture } from 'three';
+import { BufferGeometry, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import type { V3 } from '../core/math';
+import { Voxels, blend, quadsGeometry } from '../core/voxel';
 import type { BallDesign } from '../game/data/shop';
 import { BALL_R } from '../physics/constants';
-import { canvas, toTexture } from './textures';
 
-const PHI = (1 + Math.sqrt(5)) / 2;
-/** Twelve icosahedron directions: the pentagons of a classic ball. */
-const SPOTS = [
-  [0, 1, PHI],
-  [0, -1, PHI],
-  [0, 1, -PHI],
-  [0, -1, -PHI],
-  [1, PHI, 0],
-  [-1, PHI, 0],
-  [1, -PHI, 0],
-  [-1, -PHI, 0],
-  [PHI, 0, 1],
-  [-PHI, 0, 1],
-  [PHI, 0, -1],
-  [-PHI, 0, -1],
-].map(([x, y, z]) => new Vector3(x, y, z).normalize());
+/** Cells across the ball. Even, so every side ends in the same flat square. */
+const CELLS = 12;
+const HALF = CELLS / 2;
 
-/** Paints the ball per pixel in sphere space, so there is no distortion at the poles. */
-function ballTexture(d: BallDesign): Texture {
-  // Big enough for the close-up of the strike.
-  const W = 1024;
-  const H = 512;
-  const { el, ctx } = canvas(W, H);
-  const img = ctx.createImageData(W, H);
-  const base = new Color(d.base).convertLinearToSRGB();
-  const mark = new Color(d.mark).convertLinearToSRGB();
-  const extra = new Color(d.extra).convertLinearToSRGB();
-  const n = new Vector3();
-  const c = new Color();
-  for (let y = 0; y < H; y++) {
-    const th = ((y + 0.5) / H) * Math.PI;
-    for (let x = 0; x < W; x++) {
-      const ph = ((x + 0.5) / W) * Math.PI * 2;
-      n.set(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th));
-      let first = -1;
-      let second = -1;
-      for (const s of SPOTS) {
-        const k = n.dot(s);
-        if (k > first) {
-          second = first;
-          first = k;
-        } else if (k > second) second = k;
-      }
-      c.copy(base);
-      if (d.style === 'classic') {
-        if (first > 0.935) c.copy(mark);
-        else if (first - second < 0.02 && first < 0.935) c.lerp(mark, 0.35);
-      } else if (d.style === 'star') {
-        if (first > 0.95) c.copy(mark);
-        else if (first > 0.9) c.copy(extra);
-      } else if (d.style === 'swirl') {
-        const a = Math.sin(ph * 3 + Math.cos(th) * 5);
-        if (a > 0.55) c.copy(mark);
-        else if (a < -0.75) c.copy(extra);
-      } else if (d.style === 'beach') {
-        const k = Math.floor((ph / (Math.PI * 2)) * 6);
-        if (k % 2 === 0) c.copy(k % 4 === 0 ? mark : extra);
-        if (th < 0.3 || th > Math.PI - 0.3) c.copy(base);
-      } else if (d.style === 'patches') {
-        if (first > 0.93) c.copy(mark);
-        else if (first - second < 0.05) c.copy(extra);
-      }
-      const i = (y * W + x) * 4;
-      img.data[i] = c.r * 255;
-      img.data[i + 1] = c.g * 255;
-      img.data[i + 2] = c.b * 255;
-      img.data[i + 3] = 255;
+/** Centres of the dark panels: the six sides and the eight corners. */
+const SIDES = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+].map(([x, y, z]) => new Vector3(x, y, z));
+const CORNERS = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => new Vector3(x, y, z).normalize())));
+
+function panelColor(d: BallDesign, n: Vector3): string {
+  const side = Math.max(...SIDES.map((s) => s.dot(n)));
+  const corner = Math.max(...CORNERS.map((s) => s.dot(n)));
+  const turn = (Math.atan2(n.z, n.x) / (Math.PI * 2) + 1) % 1;
+  switch (d.style) {
+    case 'classic':
+      return side > 0.93 || corner > 0.965 ? d.mark : d.base;
+    case 'star':
+      return side > 0.95 ? d.mark : side > 0.87 ? d.extra : corner > 0.975 ? d.mark : d.base;
+    case 'swirl': {
+      const k = (turn + n.y * 0.22 + 1) % (1 / 3);
+      return k < 0.09 ? d.mark : k > 0.17 && k < 0.23 ? d.extra : d.base;
     }
+    case 'beach': {
+      if (Math.abs(n.y) > 0.93) return d.base;
+      const k = Math.floor(turn * 6);
+      return k % 2 ? d.base : k % 4 ? d.extra : d.mark;
+    }
+    case 'patches':
+      return side > 0.93 ? d.mark : corner > 0.95 ? d.extra : d.base;
   }
-  ctx.putImageData(img, 0, 0);
-  return toTexture(el, false, 8);
+}
+
+/** A ball of cubes with radius 1. */
+export function ballGeometry(d: BallDesign): BufferGeometry {
+  const v = new Voxels();
+  const n = new Vector3();
+  for (let x = 0; x < CELLS; x++)
+    for (let y = 0; y < CELLS; y++)
+      for (let z = 0; z < CELLS; z++) {
+        n.set(x - HALF + 0.5, y - HALF + 0.5, z - HALF + 0.5);
+        const r = n.length();
+        // The core is never seen: a single colour lets its faces vanish.
+        if (r > HALF + 0.08) continue;
+        const color = panelColor(d, n.normalize());
+        // A faint two-tone grain, so the cubes read up close.
+        v.set(x, y, z, (x + y + z) % 2 ? color : blend(color, '#6f7f8c', 0.07));
+      }
+  const g = quadsGeometry(v.quads(1 / HALF, [-1, -1, -1]));
+  // Normals lean towards the round ball: soft light over square steps.
+  const pos = g.getAttribute('position');
+  const nor = g.getAttribute('normal');
+  const face = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    n.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
+    face.set(nor.getX(i), nor.getY(i), nor.getZ(i)).lerp(n, 0.45).normalize();
+    nor.setXYZ(i, face.x, face.y, face.z);
+  }
+  return g;
 }
 
 const axis = new Vector3();
 const dq = new Quaternion();
 
 export class BallMesh {
-  readonly mesh: Mesh<SphereGeometry, MeshStandardMaterial>;
+  readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
 
   constructor() {
-    this.mesh = new Mesh(new SphereGeometry(BALL_R, 32, 24), new MeshStandardMaterial({ roughness: 0.32, envMapIntensity: 0.9 }));
+    this.mesh = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, envMapIntensity: 0.9 }));
+    this.mesh.scale.setScalar(BALL_R);
     this.mesh.castShadow = true;
   }
 
   setDesign(d: BallDesign): void {
-    this.mesh.material.map?.dispose();
-    this.mesh.material.map = ballTexture(d);
-    this.mesh.material.needsUpdate = true;
+    this.mesh.geometry.dispose();
+    this.mesh.geometry = ballGeometry(d);
   }
 
   /** Spins the mesh with the simulated angular velocity. */

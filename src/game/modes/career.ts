@@ -1,6 +1,6 @@
 import type { App } from '../../app';
 import { randomLook, type Look } from '../../actors/toy';
-import { clamp, gauss, lerp, pick, range } from '../../core/math';
+import { clamp, lerp, pick, range } from '../../core/math';
 import type { ShotStats } from '../../input/kick';
 import { h } from '../../ui/dom';
 import { careerScreen, standings } from '../../ui/screens/career';
@@ -13,7 +13,7 @@ import { BALLS, BOOTS, KITS, STADIUM_ITEMS } from '../data/shop';
 import { mirrored, type PassPlan, type ShotPlan } from '../data/situations';
 import { keeperKit, rivalKit, teamById, type Kit } from '../data/teams';
 import { heroLook } from '../menu';
-import { DefendPlay } from '../plays/defend';
+import { DefendPlay, keepHint } from '../plays/defend';
 import type { Podium } from '../plays/podium';
 import { PassPlay, type PassResult } from '../plays/pass';
 import { ShootPlay, type ShootSetup, type ShotResult } from '../plays/shoot';
@@ -135,7 +135,7 @@ async function playMatch(app: App, c: CareerState): Promise<void> {
 
       let goal = false;
       if (situation.play.kind === 'atajar') {
-        const defend = await swap(app, () => new DefendPlay(stage, { shooter: randomLook(away, 9, { hero: true }), keeperKit: keeperKit(hero.kit, away), level, fans }));
+        const defend = await swap(app, () => new DefendPlay(stage, { shooter: randomLook(away, 9, { hero: true }), keeperKit: keeperKit(hero.kit, away), level, fans, mode: () => save.data.keeper }));
         try {
           defend.onOutcome = (r) => {
             if (r.outcome === 'gol') ga++;
@@ -145,7 +145,7 @@ async function playMatch(app: App, c: CareerState): Promise<void> {
               if (r.outcome === 'atajada') x.stats.saves++;
             });
           };
-          const r = await defend.face(save.data.seen.keep ? null : 'Tocá o deslizá hacia donde querés volar. Ojo: a veces miente');
+          const r = await defend.face(save.data.seen.keep ? null : keepHint(save.data.keeper));
           ticker.say(minute, r.outcome === 'gol' ? `Penal y gol de ${rival.name}.` : '¡No entró el penal de ellos!', r.outcome === 'gol' ? 'bad' : 'good');
         } finally {
           defend.dispose();
@@ -210,7 +210,7 @@ interface AttackCast {
 }
 
 /** Plays one attacking situation to the end. Resolves with true if it was a goal. */
-async function attack(app: App, key: KeyPlay, level: number, o: AttackCast): Promise<boolean> {
+export async function attack(app: App, key: KeyPlay, level: number, o: AttackCast): Promise<boolean> {
   const { play } = key.flip ? mirrored(key.situation) : key.situation;
   if (play.kind === 'tiro') return finish(app, o, (base) => shotSetup(play, base, level, o.away), level);
   if (play.kind === 'pase') return passMove(app, play, level, o);
@@ -262,14 +262,18 @@ async function take(app: App, play: ShootPlay, onGoal: () => void, go: (p: Shoot
 const finish = async (app: App, o: AttackCast, setup: (base: Base) => ShootSetup, level: number): Promise<boolean> =>
   take(app, await swap(app, () => new ShootPlay(app.stage, setup(baseSetup(o, level)))), o.onGoal);
 
+/** Share of the keeper's level that is left in open play. */
+const OPEN_PLAY = 0.5;
+
 async function passMove(app: App, plan: PassPlan, level: number, o: AttackCast): Promise<boolean> {
   const { stage, save } = app;
-  const base = baseSetup(o, level);
+  // The keeper has just been pulled across by the pass: not as set as for a free kick.
+  const base = { ...baseSetup(o, level), keeperLevel: level * OPEN_PLAY };
   const wall = plan.finish === 'pared';
   const friend = randomLook(o.hero.kit, wall ? 9 : 8, { hero: true });
   const pass = await swap(
     app,
-    () => new PassPlay(stage, { plan, passer: wall ? o.hero : friend, mate: wall ? friend : o.hero, rivalKit: o.away, keeperKit: base.keeperKit, level, stats: o.boots }),
+    () => new PassPlay(stage, { plan, passer: wall ? o.hero : friend, mate: wall ? friend : o.hero, rivalKit: o.away, keeperKit: base.keeperKit, level, stats: o.boots, headerHint: save.data.seen.head ? undefined : 'Tocá un ángulo del arco justo cuando se cierra el aro' }),
   );
   let r: PassResult;
   try {
@@ -286,31 +290,21 @@ async function passMove(app: App, plan: PassPlan, level: number, o: AttackCast):
     return false;
   }
 
+  // Same pitch, same players, same ball: the finish picks up exactly where the pass ended.
   const kicker = r.reason === 'pared' ? pass.passer : pass.mate;
-  pass.dispose([kicker, pass.keeper]);
-  const cast = { kicker, keeper: pass.keeper };
-  if (r.reason === 'cabeza') {
-    const play = new ShootPlay(stage, { ...base, x: r.at.x, z: Math.max(3, r.at.z) }, cast);
-    return take(app, play, o.onGoal, (p) => p.takeHeader(headerFor(r)));
+  const cast = { kicker, keeper: pass.keeper, ...pass.toys };
+  pass.dispose([kicker, pass.keeper, ...cast.guards, ...cast.mates]);
+  const at = { x: r.at.x, z: r.at.z };
+  if (r.header) {
+    const { header } = r;
+    save.update((d) => {
+      d.seen.head = true;
+    });
+    return take(app, new ShootPlay(stage, { ...base, ...at }, cast), o.onGoal, (p) => p.takeHeader(header));
   }
-  const clock = r.reason === 'control' ? 4.8 - level * 1.5 : 3.6 - level * 1.1;
-  // A pass that beat nobody leaves the defence in front of the shot.
-  const count = r.reason === 'pared' ? 0 : Math.min(3, r.cover);
-  const block = count ? { count, jump: level * 0.2, distance: 5.4, gap: count > 1 ? 1.4 : 0, kit: o.away } : undefined;
-  const rush = r.reason === 'control' && !count ? plan.rush : undefined;
-  return take(app, new ShootPlay(stage, { ...base, x: r.at.x, z: r.at.z, timeLimit: clock, presser: o.away, wall: block, rush }, cast), o.onGoal);
-}
-
-/** A good cross makes a good header: the better it was, the closer to the post. */
-export function headerFor(r: PassResult): { from: { x: number; y: number; z: number }; target: { x: number; y: number }; speed: number } {
-  const q = r.quality;
-  // Back across the keeper, the way headers beat them.
-  const side = Math.random() < 0.72 ? -Math.sign(r.at.x || 1) : Math.sign(r.at.x || 1);
-  return {
-    from: { x: r.at.x, y: clamp(r.y, 1.2, 2.3), z: Math.max(2.4, r.at.z) },
-    target: { x: side * lerp(0.6, 3.05, q) + gauss() * lerp(0.9, 0.25, q), y: clamp(lerp(1.3, 0.7, q) + gauss() * 0.5, 0.2, 2.9) },
-    speed: lerp(10.5, 17.5, q),
-  };
+  const clock = r.reason === 'control' ? 4.8 - level * 1.5 : 3.8 - level * 1.1;
+  const rush = r.reason === 'control' ? plan.rush : undefined;
+  return take(app, new ShootPlay(stage, { ...base, ...at, timeLimit: clock, rush }, cast), o.onGoal);
 }
 
 async function closeSeason(app: App): Promise<Podium | null> {

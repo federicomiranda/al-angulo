@@ -6,7 +6,7 @@ import { teamById } from '../../game/data/teams';
 import { button, h, icon, type ICONS } from '../dom';
 import { coins } from '../widgets';
 
-export type HomeChoice = 'copa' | 'libres' | 'carrera' | 'vestuario';
+export type HomeChoice = 'copa' | 'libres' | 'carrera' | 'vestuario' | 'tutorial';
 
 /** The words sit under the top corner of a goal, with the ball right in it. */
 const LOGO = `<svg viewBox="0 0 452 196" aria-hidden="true">
@@ -45,7 +45,7 @@ export function homeScreen(app: App): Promise<HomeChoice> {
       });
     return h(
       'div.home',
-      h('header.topbar', coins(data.coins), h('span.grow'), app.soundButton()),
+      h('header.topbar', coins(data.coins), h('span.grow'), button(icon('help'), { cls: 'round', aria: 'Controles', onTap: () => app.openControls(() => done('tutorial')) }), app.soundButton()),
       logo(),
       h(
         'nav.modes',

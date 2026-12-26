@@ -1,6 +1,5 @@
-import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
+import { CanvasTexture, NearestFilter, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import { makeRng, range } from '../core/math';
-import type { Kit } from '../game/data/teams';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -24,45 +23,27 @@ export function toTexture(el: HTMLCanvasElement, repeat = false, anisotropy = 8)
 /** Side in metres of one grass tile: two mown bands. */
 export const GRASS_TILE = 11;
 
+/** Square cells across a tile: 12.5 cm each. */
+const GRASS_CELLS = 88;
+
+/** Two flat mown bands with a few slightly lighter and darker squares. */
 export function grassTexture(light: string, dark: string): Texture {
-  const S = 1024;
+  const S = GRASS_CELLS;
   const { el, ctx } = canvas(S, S);
   const rng = makeRng(7);
   ctx.fillStyle = light;
   ctx.fillRect(0, 0, S, S);
   ctx.fillStyle = dark;
   ctx.fillRect(0, 0, S, S / 2);
-  // Broad, very faint patches: a real pitch is never one flat colour.
-  for (let i = 0; i < 26; i++) {
-    const x = rng() * S;
-    const y = rng() * S;
-    const r = range(90, 220, rng);
-    const tone = rng() > 0.5 ? '210,230,150' : '6,46,30';
-    for (const [ox, oy] of [
-      [0, 0],
-      [x > S / 2 ? -S : S, 0],
-      [0, y > S / 2 ? -S : S],
-    ] as const) {
-      const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
-      g.addColorStop(0, `rgba(${tone},.045)`);
-      g.addColorStop(1, `rgba(${tone},0)`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, S, S);
-    }
+  for (let i = 0; i < 900; i++) {
+    const w = 1 + Math.floor(rng() * 3);
+    const h = 1 + Math.floor(rng() * 2);
+    ctx.fillStyle = rng() > 0.5 ? `rgba(206,232,150,${range(0.04, 0.1, rng)})` : `rgba(6,46,30,${range(0.04, 0.11, rng)})`;
+    ctx.fillRect(Math.floor(rng() * S), Math.floor(rng() * S), w, h);
   }
-  for (let i = 0; i < 15000; i++) {
-    const x = rng() * S;
-    const y = rng() * S;
-    const l = range(5, 14, rng);
-    const lightBlade = rng() > 0.5;
-    ctx.strokeStyle = lightBlade ? `rgba(176,214,128,${range(0.03, 0.13, rng)})` : `rgba(6,42,26,${range(0.04, 0.15, rng)})`;
-    ctx.lineWidth = range(1, 2.2, rng);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + range(-3, 3, rng), y - l * 0.5, x + range(-5, 5, rng), y - l);
-    ctx.stroke();
-  }
-  return toTexture(el, true, 16);
+  const t = toTexture(el, true, 16);
+  t.magFilter = NearestFilter;
+  return t;
 }
 
 /** One net tile is 3x3 cells. UVs are in metres, so the repeat sets the cell size. */
@@ -83,209 +64,10 @@ export function netTexture(): Texture {
     ctx.lineTo(S, c);
   }
   ctx.stroke();
-  ctx.fillStyle = '#ffffff';
-  for (let i = 0; i < 3; i++)
-    for (let j = 0; j < 3; j++) {
-      ctx.beginPath();
-      ctx.arc(cell * (i + 0.5), cell * (j + 0.5), 9, 0, 7);
-      ctx.fill();
-    }
   const t = toTexture(el, true, 8);
   t.repeat.set(1 / NET_TILE, 1 / NET_TILE);
   return t;
 }
-
-/** Paints a shirt pattern inside a rectangle. Used by the 3D kits and the UI icons. */
-export function paintKit(ctx: Ctx, x: number, y: number, w: number, h: number, kit: Kit, back = false): void {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  ctx.clip();
-  ctx.fillStyle = kit.base;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = kit.second;
-  switch (kit.pattern) {
-    case 'stripes': {
-      const n = 7;
-      for (let i = 1; i < n; i += 2) ctx.fillRect(x + (w * i) / n, y, w / n, h);
-      break;
-    }
-    case 'pinstripes':
-      for (let i = 1; i < 12; i++) ctx.fillRect(x + (w * i) / 12 - w * 0.007, y, w * 0.014, h);
-      break;
-    case 'hoops':
-      for (let i = 1; i < 9; i += 2) ctx.fillRect(x, y + (h * i) / 9, w, h / 9);
-      break;
-    case 'band':
-      ctx.fillRect(x, y + h * 0.4, w, h * 0.24);
-      break;
-    case 'halves':
-      ctx.fillRect(x + w / 2, y, w / 2, h);
-      break;
-    case 'sash':
-      ctx.beginPath();
-      ctx.moveTo(x, y + h * 0.02);
-      ctx.lineTo(x + w * 0.27, y + h * 0.02);
-      ctx.lineTo(x + w, y + h * 0.76);
-      ctx.lineTo(x + w, y + h);
-      ctx.lineTo(x + w * 0.74, y + h);
-      ctx.lineTo(x, y + h * 0.28);
-      ctx.fill();
-      break;
-    case 'checks': {
-      const n = 6;
-      for (let i = 0; i < n; i++)
-        for (let j = 0; j < n + 1; j++) if ((i + j) % 2) ctx.fillRect(x + (w * i) / n, y + (h * j) / (n + 1), (w / n) * 1.01, (h / (n + 1)) * 1.01);
-      break;
-    }
-    case 'chevron':
-      ctx.lineWidth = h * 0.11;
-      ctx.strokeStyle = kit.second;
-      for (const o of [0.34, 0.54]) {
-        ctx.beginPath();
-        ctx.moveTo(x - w * 0.05, y + h * (o - 0.2));
-        ctx.lineTo(x + w / 2, y + h * (o + 0.12));
-        ctx.lineTo(x + w * 1.05, y + h * (o - 0.2));
-        ctx.stroke();
-        ctx.lineWidth = h * 0.05;
-      }
-      break;
-    case 'rays': {
-      const cx = x + w / 2;
-      const cy = y + h * 0.62;
-      for (let i = 0; i < 16; i += 2) {
-        const a = (i / 16) * Math.PI * 2;
-        const b = ((i + 1) / 16) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(a) * w * 2, cy + Math.sin(a) * w * 2);
-        ctx.lineTo(cx + Math.cos(b) * w * 2, cy + Math.sin(b) * w * 2);
-        ctx.fill();
-      }
-      break;
-    }
-    case 'flag':
-      // Three ribbons that dip in the middle of the chest.
-      if (back || !kit.ribbons) break;
-      kit.ribbons.forEach((c, i) => {
-        const top = y + h * (0.32 + i * 0.065);
-        ctx.fillStyle = c;
-        ctx.beginPath();
-        ctx.moveTo(x, top - h * 0.05);
-        ctx.lineTo(x + w / 2, top + h * 0.05);
-        ctx.lineTo(x + w, top - h * 0.05);
-        ctx.lineTo(x + w, top + h * 0.017);
-        ctx.lineTo(x + w / 2, top + h * 0.117);
-        ctx.lineTo(x, top + h * 0.017);
-        ctx.fill();
-      });
-      break;
-    case 'solid':
-      break;
-  }
-  ctx.restore();
-}
-
-/** Vertical bands of the kit atlas, in texture coordinates. */
-export const ATLAS = { white: 0.04, sleeve: [0.1, 0.36], shirt: [0.36, 1] } as const;
-/** Real size of the shirt in metres: keeps numbers from stretching. */
-const SHIRT = { w: 0.554, h: 0.62 };
-const NUMBER_FONT = '900 100px "Asap Variable", "Arial Black", sans-serif';
-
-/** Digits centred on a point. `size` is the height of the figures. */
-function drawNumber(ctx: Ctx, n: string, x: number, y: number, size: number, ink: string, edge: string): void {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.font = NUMBER_FONT;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  const m = ctx.measureText('0');
-  const tall = m.actualBoundingBoxAscent || 70;
-  const k = size / tall;
-  ctx.scale(k * (n.length > 1 ? 0.92 : 1), k);
-  ctx.lineJoin = 'round';
-  ctx.miterLimit = 2;
-  ctx.lineWidth = 13;
-  ctx.strokeStyle = edge;
-  ctx.strokeText(n, 0, tall / 2);
-  ctx.fillStyle = ink;
-  ctx.fillText(n, 0, tall / 2);
-  ctx.restore();
-}
-
-/** Toy crest: nobody's badge in particular. */
-function drawBadge(ctx: Ctx, x: number, y: number, r: number, kit: Kit): void {
-  ctx.beginPath();
-  ctx.moveTo(x - r, y - r);
-  ctx.lineTo(x + r, y - r);
-  ctx.lineTo(x + r, y + r * 0.2);
-  ctx.quadraticCurveTo(x + r * 0.9, y + r, x, y + r * 1.4);
-  ctx.quadraticCurveTo(x - r * 0.9, y + r, x - r, y + r * 0.2);
-  ctx.closePath();
-  ctx.fillStyle = kit.number;
-  ctx.fill();
-  ctx.fillStyle = contrast(kit.number);
-  ctx.beginPath();
-  ctx.arc(x, y - r * 0.02, r * 0.42, 0, 7);
-  ctx.fill();
-}
-
-/**
- * Shirt atlas: front on the left half, back on the right, the sleeves in a band
- * under them, and white at the bottom for the vertex-coloured parts.
- */
-export function kitTexture(kit: Kit, number: number, hero: boolean): Texture {
-  const H = hero ? 1024 : 512;
-  const { el, ctx } = canvas(H * 2, H);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, H * 2, H);
-
-  const kx = H / SHIRT.w;
-  const ky = (H * (ATLAS.shirt[1] - ATLAS.shirt[0])) / SHIRT.h;
-  const edge = outlineFor(kit);
-  for (const back of [false, true]) {
-    // From here on everything is drawn in metres.
-    ctx.setTransform(kx, 0, 0, ky, back ? H : 0, 0);
-    paintKit(ctx, 0, 0, SHIRT.w, SHIRT.h, kit, back);
-    ctx.fillStyle = kit.trim === kit.base ? tint(kit.base, -0.12) : kit.trim;
-    ctx.fillRect(0, SHIRT.h - 0.022, SHIRT.w, 0.022);
-    const mid = SHIRT.w / 2;
-    if (back) drawNumber(ctx, String(number), mid, 0.31, 0.225, kit.number, edge);
-    else {
-      drawBadge(ctx, mid + 0.088, 0.2, 0.021, kit);
-      if (kit.pattern !== 'flag') drawNumber(ctx, String(number), mid, 0.3, 0.085, kit.number, edge);
-    }
-  }
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-
-  const top = H * (1 - ATLAS.sleeve[1]);
-  const tall = H * (ATLAS.sleeve[1] - ATLAS.sleeve[0]);
-  for (const x of [0, H]) {
-    const wraps = kit.pattern === 'stripes' || kit.pattern === 'checks' || kit.pattern === 'pinstripes';
-    if (wraps) paintKit(ctx, x, top, H, tall, kit);
-    else {
-      ctx.fillStyle = kit.base;
-      ctx.fillRect(x, top, H, tall);
-    }
-  }
-  return toTexture(el, false, 8);
-}
-
-const channels = (hex: string): [number, number, number] => {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-};
-const isLight = (hex: string): boolean => {
-  const [r, g, b] = channels(hex);
-  return r * 0.3 + g * 0.59 + b * 0.11 > 140;
-};
-const contrast = (hex: string): string => (isLight(hex) ? '#1c2434' : '#ffffff');
-const tint = (hex: string, k: number): string => `rgb(${channels(hex).map((v) => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)).join(',')})`;
-const outlineFor = (kit: Kit): string => {
-  // On plain shirts the outline melts into the cloth and leaves a clean figure.
-  if (kit.pattern === 'solid' || kit.pattern === 'rays' || kit.pattern === 'flag') return kit.base;
-  return isLight(kit.number) ? '#1c2434' : '#ffffff';
-};
 
 export interface AdSpec {
   text: string;
@@ -371,72 +153,4 @@ export function softDot(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
   return toTexture(el);
-}
-
-const jerseyCache = new Map<string, string>();
-
-/** Little shirt for buttons, brackets and the locker room. */
-export function jerseyIcon(kit: Kit, number?: number): string {
-  const key = JSON.stringify(kit) + (number ?? '');
-  const hit = jerseyCache.get(key);
-  if (hit) return hit;
-  const S = 160;
-  const { el, ctx } = canvas(S, S);
-  const body = 'M52 15 L36 23 L36 138 Q36 146 44 146 L116 146 Q124 146 124 138 L124 23 L108 15 Q80 36 52 15 Z';
-  const sleeve = 'M40 21 L22 30 Q8 38 6 54 L4 70 Q4 76 10 77 L32 82 L40 66 Z';
-  const shape = new Path2D(
-    'M52 15 L22 30 Q8 38 6 54 L4 70 Q4 76 10 77 L32 82 L36 74 L36 138 Q36 146 44 146 L116 146 Q124 146 124 138 L124 74 L128 82 L150 77 Q156 76 156 70 L154 54 Q152 38 138 30 L108 15 Q80 36 52 15 Z',
-  );
-  const flipped = (d: () => void): void => {
-    ctx.save();
-    ctx.translate(S, 0);
-    ctx.scale(-1, 1);
-    d();
-    ctx.restore();
-  };
-  const arm = (): void => {
-    ctx.save();
-    ctx.clip(new Path2D(sleeve));
-    ctx.translate(38, 22);
-    ctx.rotate(0.5);
-    if (kit.pattern === 'stripes' || kit.pattern === 'checks') paintKit(ctx, -46, -14, 62, 90, kit);
-    else {
-      ctx.fillStyle = kit.base;
-      ctx.fillRect(-60, -30, 120, 130);
-    }
-    ctx.restore();
-    // Cuff.
-    ctx.save();
-    ctx.clip(new Path2D(sleeve));
-    ctx.strokeStyle = kit.trim;
-    ctx.lineWidth = 12;
-    ctx.beginPath();
-    ctx.moveTo(0, 74);
-    ctx.lineTo(40, 83);
-    ctx.stroke();
-    ctx.restore();
-  };
-  arm();
-  flipped(arm);
-  ctx.save();
-  ctx.clip(new Path2D(body));
-  paintKit(ctx, 36, 14, 88, 134, kit);
-  ctx.fillStyle = 'rgba(10,20,30,.1)';
-  ctx.fillRect(34, 70, 5, 80);
-  ctx.fillRect(121, 70, 5, 80);
-  ctx.strokeStyle = kit.trim;
-  ctx.lineWidth = 11;
-  ctx.beginPath();
-  ctx.moveTo(50, 13);
-  ctx.quadraticCurveTo(80, 36, 110, 13);
-  ctx.stroke();
-  ctx.restore();
-  ctx.strokeStyle = '#1d2f38';
-  ctx.lineWidth = 5;
-  ctx.lineJoin = 'round';
-  ctx.stroke(shape);
-  if (number !== undefined) drawNumber(ctx, String(number), 80, 92, 46, kit.number, outlineFor(kit));
-  const url = el.toDataURL();
-  jerseyCache.set(key, url);
-  return url;
 }

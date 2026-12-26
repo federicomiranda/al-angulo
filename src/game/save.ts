@@ -10,7 +10,9 @@ export interface SaveData {
   v: 1;
   muted: boolean;
   coins: number;
-  seen: { shoot: boolean; keep: boolean; pass: boolean };
+  seen: { shoot: boolean; keep: boolean; pass: boolean; head: boolean; tutorial: boolean };
+  /** How the player dives: six panels, or the exact spot of the goal that is tapped. */
+  keeper: 'zonas' | 'libre';
   equipped: Record<Slot, string>;
   owned: Record<Slot, string[]>;
   levels: { stars: number; best: number }[];
@@ -28,7 +30,8 @@ export const fresh = (): SaveData => ({
   v: 1,
   muted: false,
   coins: 0,
-  seen: { shoot: false, keep: false, pass: false },
+  seen: { shoot: false, keep: false, pass: false, head: false, tutorial: false },
+  keeper: 'zonas',
   equipped: { kit: 'debut', boots: 'lona', ball: 'clasica', stadium: 'sol' },
   owned: { kit: ['debut'], boots: ['lona'], ball: ['clasica'], stadium: ['sol'] },
   levels: LEVELS.map(() => ({ stars: 0, best: 0 })),
@@ -72,6 +75,7 @@ export function sanitize(raw: unknown): SaveData {
   }
   // Clubs are gone: whatever was tied to one goes back to a national team.
   if (!isTeam(out.team)) out.team = base.team;
+  if (out.keeper !== 'libre') out.keeper = base.keeper;
   out.cup = validCup(d.cup) ? d.cup : null;
   out.career = restoreCareer(d.career);
   return out;

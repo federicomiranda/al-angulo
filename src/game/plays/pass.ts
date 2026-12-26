@@ -1,14 +1,17 @@
-import { ConeGeometry, Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
+import { ConeGeometry, Group, Mesh, MeshBasicMaterial } from 'three';
 import { KICKS, KICK_CONTACT } from '../../actors/pose';
 import { Toy, randomLook, type Look } from '../../actors/toy';
 import { passShot } from '../../camera/director';
-import { clamp, copy3, damp, gauss, lerp, range, smoothstep, v3, type V3 } from '../../core/math';
-import { BASE_STATS, kickError, launchKick, styleOf, yawOf, type Aim, type Kick, type ShotStats, type Strike } from '../../input/kick';
+import { clamp, copy3, damp, lerp, range, smoothstep, v3, type V3 } from '../../core/math';
+import { BoxRing, Threat } from '../../fx/threat';
+import { BASE_STATS, launchKick, styleOf, yawOf, type Aim, type Kick, type ShotStats, type Strike } from '../../input/kick';
 import { BALL_R } from '../../physics/constants';
 import { foresee, type PathPoint } from '../../physics/solver';
 import type { Finish, GuardSpec, PassPlan, Spot } from '../data/situations';
 import type { Kit } from '../data/teams';
 import type { Scenelet, Stage } from '../stage';
+import { LATE, RING_PACE, RING_TIME } from './header';
+import type { HeadedShot } from './shoot';
 
 export interface PassSetup {
   plan: PassPlan;
@@ -20,6 +23,8 @@ export interface PassSetup {
   /** 0..1: how many defenders there are and how well they read the pass. */
   level: number;
   stats?: ShotStats;
+  /** Help for whoever is about to head a ball for the first time. */
+  headerHint?: string;
 }
 
 export type PassFail =
@@ -29,7 +34,8 @@ export type PassFail =
   | 'largo'
   /** Too hard to control. */
   | 'fuerte'
-  | 'offside'
+  /** Nobody headed the cross. */
+  | 'paso'
   /** The passer was caught with the ball. */
   | 'robo'
   | 'arquero';
@@ -37,14 +43,10 @@ export type PassFail =
 export interface PassResult {
   ok: boolean;
   reason: Finish | PassFail;
-  /** Where the finish starts. */
+  /** The exact spot where the ball was brought under control: the finish starts there. */
   at: Spot;
-  /** Height of the ball when the runner met it. */
-  y: number;
-  /** 0..1, how good the delivery was. Decides the headers. */
-  quality: number;
-  /** Defenders still between the ball and the goal: a safe pass leaves them all there. */
-  cover: number;
+  /** The header that the player aimed, when the ball came in the air. */
+  header: HeadedShot | null;
 }
 
 interface Guard {
@@ -59,8 +61,8 @@ interface Guard {
 
 /** Abilities of the rival defence for a level. */
 export const guardSkill = (level: number): { speed: number; reaction: number; leash: number } => ({
-  speed: lerp(3.7, 6.1, clamp(level)),
-  reaction: lerp(0.52, 0.2, clamp(level)),
+  speed: lerp(3.7, 5.7, clamp(level)),
+  reaction: lerp(0.52, 0.24, clamp(level)),
   // How far a defender leaves the post to go and cut a pass.
   leash: lerp(1.7, 3.9, clamp(level)),
 });
@@ -71,6 +73,14 @@ const GUARD_Y = 1.86;
 /** Faster than this, nobody kills it with one touch. */
 const MAX_TOUCH = 20.5;
 const MATE_SPRINT = 6.9;
+/** From here on the forehead does the job, if the goal is close. */
+const HEADER_Y = 1.15;
+const HEADER_RANGE = 14;
+/** Metres from the middle of the body to a ball on the forehead. */
+const FOREHEAD = 0.34;
+
+/** Seconds of the game until the tackle, once the move is on. */
+export const pressTime = (level: number): number => lerp(3.9, 2.8, clamp(level));
 
 /** First point of a ball's path that someone can reach in time. */
 export function earliest(path: readonly PathPoint[], since: number, p: Spot, speed: number, o: { delay?: number; arm?: number; top?: number; allow?: (s: PathPoint) => boolean } = {}): PathPoint | null {
@@ -93,7 +103,8 @@ export class PassPlay implements Scenelet {
   readonly keeper: Toy;
   private readonly guards: Guard[] = [];
   private readonly marks = new Group();
-  private readonly ring: Mesh<RingGeometry, MeshBasicMaterial>;
+  private readonly ring = new BoxRing('#ffd25a', 14);
+  private readonly threat = new Threat();
   private readonly arrows: Mesh<ConeGeometry, MeshBasicMaterial>[] = [];
   private readonly ball0: V3;
   private readonly route: Spot[];
@@ -108,8 +119,15 @@ export class PassPlay implements Scenelet {
   private path: PathPoint[] = [];
   private meet: PathPoint | null = null;
   private jumped = false;
-  /** Touches after the control, on the way to the shot. */
-  private carrying: Spot | null = null;
+  /** Moment of the flight when the forehead meets the cross. */
+  private headAt = 0;
+  /** Real seconds that the ball has waited for a late header. */
+  private late = 0;
+  /** The ball has just been controlled and drops to the boot. */
+  private trapped = false;
+  /** Runs onto the lay-back of a one-two. */
+  private wallPass = false;
+  private teaching = false;
   private lean = 0;
   /** Yaw of a centred aim. Frozen while a finger is choosing, so the marks stay still. */
   private base = 0;
@@ -145,9 +163,7 @@ export class PassPlay implements Scenelet {
       this.guards.push({ toy, spec, home, stand: home, wake: guardSkill(level).reaction * range(0.85, 1.2), jumped: false });
     }
 
-    this.ring = new Mesh(new RingGeometry(0.5, 0.64, 36), new MeshBasicMaterial({ color: '#ffd25a', transparent: true, opacity: 0.95, depthWrite: false }));
-    this.ring.rotation.x = -Math.PI / 2;
-    this.marks.add(this.ring);
+    this.marks.add(this.ring.mesh, this.threat.group);
     this.drawRoute();
     stage.engine.scene.add(this.marks);
   }
@@ -187,21 +203,31 @@ export class PassPlay implements Scenelet {
     return { x: lerp(m.x, this.end.x, 0.62), z: lerp(m.z, this.end.z, 0.62) };
   }
 
+  /** Whoever comes for the ball stays in the frame. */
+  private pressers(): Spot[] {
+    return this.guards.filter((g) => g.spec.role === 'presiona').map((g) => g.toy.group.position);
+  }
+
   private centre(): number {
     const f = this.focus();
     const b = this.ballSpot();
     return yawOf(f.x - b.x, f.z - b.z);
   }
 
+  get toys(): { guards: Toy[]; mates: Toy[] } {
+    return { guards: this.guards.map((g) => g.toy), mates: [this.passer, this.mate] };
+  }
+
   async play(o: { hint?: string; teach?: boolean } = {}): Promise<PassResult> {
     const { stage } = this;
+    this.teaching = !!o.teach;
     const { plan } = this.setup;
     this.place();
     stage.scenelet = this;
     stage.onBall = null;
     const { engine } = stage;
     stage.director.set(
-      passShot(engine, { ball: () => this.ballSpot(), focus: () => this.focus(), keep: () => [this.mate.group.position, this.end], height: plan.height, back: plan.camera }, () => this.lean),
+      passShot(engine, { ball: () => this.ballSpot(), focus: () => this.focus(), keep: () => [this.mate.group.position, this.end, ...this.pressers()], height: plan.height, back: plan.camera }, () => this.lean),
       0.8,
     );
     if (o.hint) stage.hud.hint(o.hint);
@@ -218,6 +244,7 @@ export class PassPlay implements Scenelet {
         base: () => this.base,
         maxAz: () => 0.72,
         reach: () => Math.hypot(this.end.x - this.ball0.x, this.end.z - this.ball0.z),
+        preview: () => Math.max(3.4, Math.hypot(this.end.x - this.ball0.x, this.end.z - this.ball0.z) * 0.3) * this.stats.precision,
         stats: this.stats,
         onStep: (step) => {
           if (step === 'strike') this.passer.play(plan.carry ? 'run' : 'ready', { stiffness: 12 });
@@ -231,10 +258,17 @@ export class PassPlay implements Scenelet {
     } finally {
       guard.release();
       stage.control.stop();
+      stage.heading.stop();
       stage.scenelet = null;
-      stage.hud.timer(null);
+      this.calm();
       stage.hud.hint(null);
     }
+  }
+
+  /** The danger is over: no more red on the grass. */
+  private calm(): void {
+    this.stage.hud.pressure(null);
+    this.threat.hide();
   }
 
   private place(): void {
@@ -272,10 +306,10 @@ export class PassPlay implements Scenelet {
     if (this.phase !== 'set' && this.phase !== 'run') return;
     const { stage, passer } = this;
     const b = this.ballSpot();
-    this.kick = launchKick(aim, strike, this.base, this.stats, kickError(aim, strike, this.stats, gauss));
+    this.kick = launchKick(aim, strike, this.base, this.stats);
     this.phase = 'kick';
     this.t = 0;
-    stage.hud.timer(null);
+    this.calm();
     stage.hud.hint(null);
     stage.resetTime();
     const yaw = Math.atan2(this.kick.v.x, this.kick.v.z);
@@ -300,9 +334,10 @@ export class PassPlay implements Scenelet {
     const mp = mate.group.position;
     // Runs onto the ball as soon as possible, and only jumps if it has to.
     const wantsHead = plan.finish === 'cabeza';
-    const low = earliest(this.path, 0, mp, MATE_SPRINT, { delay: 0.08, top: wantsHead ? HEAD_Y : 1.15 });
+    const low = earliest(this.path, 0, mp, MATE_SPRINT, { delay: 0.08, top: wantsHead ? HEAD_Y : HEADER_Y });
     const any = earliest(this.path, 0, mp, MATE_SPRINT, { delay: 0.08 });
     this.meet = low && any && low.t - any.t < 0.7 ? low : (any ?? low);
+    this.headAt = this.meet && this.isHeader(this.meet) ? this.meet.t : 0;
     for (const g of this.guards) {
       g.stand = { x: g.toy.group.position.x, z: g.toy.group.position.z };
       g.wake = guardSkill(level).reaction * range(0.85, 1.2);
@@ -325,91 +360,79 @@ export class PassPlay implements Scenelet {
     );
   }
 
+  /** A ball in the air near the goal is for the forehead. */
+  private isHeader(p: { x: number; y: number; z: number }): boolean {
+    return p.y > HEADER_Y && Math.hypot(p.x, p.z) < HEADER_RANGE;
+  }
+
   update(dt: number, real: number): void {
     const { stage, mate, ring } = this;
     const { control } = stage;
     this.t += dt;
     this.lean = damp(this.lean, control.phase === 'strike' ? 1 : 0, 6, real);
-    const mp = mate.group.position;
-    ring.position.set(mp.x, 0.04, mp.z);
+    // The ring marks whoever is going to finish: the runner, or the passer who goes for the return.
+    const mp = (this.wallPass ? this.passer : mate).group.position;
+    ring.place(mp.x, mp.z, 0.56, this.t * 0.8, 0.13);
     const beat = performance.now() / 1000;
     const gone = this.phase === 'fly' || this.phase === 'after';
     this.arrows.forEach((a, i) => {
       a.material.opacity = gone ? Math.max(0, a.material.opacity - real * 3) : 0.3 + 0.55 * Math.max(0, Math.sin(beat * 5 - i * 0.7));
     });
-    ring.material.opacity = this.carrying ? Math.max(0, ring.material.opacity - real * 3) : 0.95;
 
-    if (this.phase === 'set' || this.phase === 'run') this.build(dt);
+    if (this.phase === 'set' || this.phase === 'run') this.build(dt, real);
     if (this.phase === 'kick') {
       this.followRoute(dt);
       for (const g of this.guards) this.jockey(g, dt);
       if (this.t >= KICK_CONTACT) this.launch();
     }
-    if (this.phase === 'fly') this.updateFlight(dt);
-    if (this.carrying) this.carry(dt);
+    if (this.phase === 'fly') this.updateFlight(dt, real);
+    if (this.trapped) this.settleBall(dt);
+    if (this.wallPass) this.chaseReturn(dt);
     this.keeper.gaze.x = clamp((stage.ball.p.x - this.keeper.group.position.x) / 8, -1, 1);
   }
 
   // Before the pass -------------------------------------------------------------
 
-  private build(dt: number): void {
+  private build(dt: number, real: number): void {
     const { stage } = this;
-    const { plan } = this.setup;
+    const { plan, level } = this.setup;
     const { control } = stage;
     // Choosing happens in bullet time: enough to think, not to fall asleep.
-    if (control.busy) stage.slow(control.phase === 'strike' ? 0.17 : 0.26, 0.12);
+    if (control.busy) stage.slow(control.phase === 'strike' ? 0.24 : 0.34, 0.12);
     else this.base = this.centre();
     if (this.phase === 'set') {
       // The move begins with the first pull, or by itself after a while.
-      if (!control.busy && this.t < (plan.carry ? 1.2 : 4.5)) return;
+      if (!control.busy && (this.teaching || plan.still || this.t < (plan.carry ? 1.2 : 3.2))) return;
       this.phase = 'run';
       this.t = 0;
       this.mate.play('run');
     }
-    const done = this.followRoute(dt);
+    this.followRoute(dt);
     if (plan.carry) this.dribble(plan.carry, dt);
     for (const g of this.guards) this.jockey(g, dt);
+    if (plan.still) return;
 
-    const limit = plan.runner.hold ? 9 : Infinity;
-    const left = plan.runner.hold ? 1 - this.t / limit : 1 - done;
-    stage.hud.timer(clamp(left));
-    if (left <= 0.02) {
-      this.settle(plan.runner.hold ? 'robo' : 'offside', this.mate.group.position);
-      return;
-    }
+    const k = this.t / pressTime(level);
+    stage.hud.pressure(k, 'Pasala');
     const b = this.ballSpot();
-    for (const g of this.guards) {
-      const p = g.toy.group.position;
-      if (Math.hypot(p.x - b.x, p.z - b.z) > 0.85) continue;
-      g.toy.play('slide');
-      this.settle('robo', b);
-      return;
-    }
+    const presser = this.guards.find((g) => g.spec.role === 'presiona');
+    if (presser) this.threat.show(presser.toy.group.position, b, k, real);
+    const thief = k >= 1 ? presser : this.guards.find((g) => g !== presser && Math.hypot(g.toy.group.position.x - b.x, g.toy.group.position.z - b.z) < 0.85);
+    if (!thief && k < 1) return;
+    thief?.toy.play('slide');
+    this.settle('robo', b);
   }
 
-  /** Moves the runner along the route. Returns the share already covered. */
-  private followRoute(dt: number): number {
+  /** Moves the runner along the route, and leaves them waiting at the end of it. */
+  private followRoute(dt: number): void {
     const { mate, route } = this;
-    if (this.phase === 'set') return 0;
     const to = route[this.leg];
-    if (!to) return 1;
+    if (this.phase === 'set' || !to) return;
     this.pace = damp(this.pace, this.runSpeed, 5, dt);
     const d = this.move(mate, to, this.pace, dt);
-    if (d < 0.3) {
-      this.leg++;
-      if (this.leg >= route.length && this.setup.plan.runner.hold) mate.play('hop');
-    }
-    let total = 0;
-    let rest = 0;
-    for (let i = 1; i < route.length; i++) {
-      const len = Math.hypot(route[i]!.x - route[i - 1]!.x, route[i]!.z - route[i - 1]!.z);
-      total += len;
-      if (i > this.leg) rest += len;
-    }
-    const p = mate.group.position;
-    const goal = route[this.leg];
-    if (goal) rest += Math.hypot(goal.x - p.x, goal.z - p.z);
-    return 1 - rest / total;
+    if (d >= 0.3) return;
+    this.leg++;
+    if (this.leg >= route.length) mate.play('hop');
   }
 
   /** The passer runs with the ball glued to the boot. */
@@ -442,8 +465,17 @@ export class PassPlay implements Scenelet {
     const b = this.ballSpot();
     const { role } = g.spec;
     if (role === 'presiona') {
-      g.toy.play('run');
-      this.move(g.toy, { x: b.x, z: b.z }, lerp(1.9, 3.1, level), dt);
+      // Gets to the ball exactly when the pressure bar fills up.
+      const e = clamp(this.t / pressTime(level));
+      const dx = g.home.x - b.x;
+      const dz = g.home.z - b.z;
+      const d = Math.hypot(dx, dz) || 1;
+      if (this.phase === 'run') {
+        g.toy.play('run');
+        p.x = lerp(g.home.x, b.x + (dx / d) * 0.85, e);
+        p.z = lerp(g.home.z, b.z + (dz / d) * 0.85, e);
+      }
+      this.face(g.toy, b, dt);
       return;
     }
     if (role === 'marca') {
@@ -457,8 +489,9 @@ export class PassPlay implements Scenelet {
       this.move(g.toy, to, Math.min(this.runSpeed * lerp(0.62, 0.86, level), far * 3), dt);
       return;
     }
-    // Drops back slowly, always looking at the ball.
-    p.z = Math.max(g.home.z - 2.4, p.z - 0.4 * dt);
+    // Drops back slowly, and faster once the runner is through, always looking at the ball.
+    const beaten = m.z < p.z - 0.5 && Math.abs(m.x - p.x) < 7;
+    p.z = Math.max(g.home.z - (beaten ? 5 : 2.4), 2, p.z - (beaten ? lerp(1.3, 2.4, level) : 0.4) * dt);
     p.x += Math.sin(this.t * 2 + g.home.x) * 0.22 * dt;
     this.face(g.toy, b, dt);
   }
@@ -484,33 +517,40 @@ export class PassPlay implements Scenelet {
 
   // The ball on its way ---------------------------------------------------------
 
-  private updateFlight(dt: number): void {
-    const { stage, mate, meet } = this;
-    const { ball } = stage;
+  private updateFlight(dt: number, real: number): void {
+    const { stage, mate, meet, headAt } = this;
+    const { ball, heading } = stage;
     this.flight += dt;
     const t = this.flight;
     const mp = mate.group.position;
 
     if (meet) {
       const left = meet.t - t;
-      const d = Math.hypot(meet.x - mp.x, meet.z - mp.z);
-      if (d > 0.2) {
+      const to = headAt ? this.underBall(meet) : meet;
+      const d = Math.hypot(to.x - mp.x, to.z - mp.z);
+      if (d > (headAt ? 0.06 : 0.2)) {
         // Arrives with the ball, neither early nor late.
-        const need = clamp(d / Math.max(0.12, left), 1.4, MATE_SPRINT);
+        const need = clamp(d / Math.max(0.12, left - (headAt ? 0.18 : 0)), 1.4, MATE_SPRINT);
         this.pace = damp(this.pace, need, 9, dt);
-        mate.play('run');
-        this.move(mate, meet, this.pace, dt);
-      } else {
+        if (!this.jumped) mate.play('run');
+        this.move(mate, to, this.pace, dt);
+      } else if (!this.jumped) {
         if (mate.playing === 'run') mate.play('hop');
         this.face(mate, ball.p, dt);
       }
-      if (!this.jumped && meet.y > 1.3 && left < 0.2) {
+      if (headAt && !heading.active && left < RING_TIME * RING_PACE && !this.cutBefore(headAt)) {
+        heading.begin(v3(meet.x, meet.y, meet.z), this.ball0, this.crossQuality(meet, meet.y), this.setup.headerHint ?? null);
+        this.calm();
+      }
+      if (!this.jumped && headAt && left < 0.2) {
         this.jumped = true;
-        this.face(mate, { x: 0, z: 0 }, 1);
         mate.play('header', { stiffness: 26 });
       }
+      if (this.jumped) this.face(mate, { x: 0, z: 0 }, dt * 2);
     }
-    if (this.touches(mp, 0.62, HEAD_Y + 0.12) && t > 0.12) {
+    if (heading.active) {
+      if (this.updateHeading(real)) return;
+    } else if (this.touches(mp, 0.62, HEAD_Y + 0.12) && t > 0.12 && (!headAt || t >= headAt)) {
       this.receive();
       return;
     }
@@ -518,14 +558,57 @@ export class PassPlay implements Scenelet {
     for (const g of this.guards) {
       if (this.chase(g, dt)) {
         ball.active = false;
+        heading.stop();
         this.settle('cortado', g.toy.group.position);
         return;
       }
     }
-    if (this.keeperClaims(dt)) return;
+    if (this.keeperClaims(dt)) {
+      heading.stop();
+      return;
+    }
 
     const lost = t > 4.3 || ball.p.z < 0.3 || Math.abs(ball.p.x) > 29 || (ball.speed() < 0.8 && t > 1);
     if (lost) this.settle('largo', ball.p);
+  }
+
+  /** Where the feet go so that the forehead meets the ball on the way to goal. */
+  private underBall(p: Spot): Spot {
+    const d = Math.hypot(p.x, p.z) || 1;
+    return { x: p.x + (p.x / d) * FOREHEAD, z: p.z + (p.z / d) * FOREHEAD };
+  }
+
+  /** Someone from the other team gets to this cross first. */
+  private cutBefore(at: number): boolean {
+    const { speed } = guardSkill(this.setup.level);
+    return this.guards.some((g) => {
+      const s = earliest(this.path, this.flight, g.toy.group.position, speed, { arm: 0.4, top: GUARD_Y });
+      return !!s && s.t < at - 0.03 && Math.hypot(s.x - g.stand.x, s.z - g.stand.z) < guardSkill(this.setup.level).leash;
+    });
+  }
+
+  /** The ring is closing. Returns true when the header is over, one way or the other. */
+  private updateHeading(real: number): boolean {
+    const { stage, headAt } = this;
+    const { heading, ball } = stage;
+    const due = this.flight >= headAt;
+    // The ball all but stops at the forehead, so a late touch still meets it.
+    stage.slow(due ? 0.04 : RING_PACE, 0.12);
+    if (due) this.late += real;
+    heading.update(due ? -this.late : (headAt - this.flight) / RING_PACE, real);
+    const { shot } = heading;
+    if (due && shot) {
+      heading.stop();
+      const from = copy3(v3(), ball.p);
+      ball.active = false;
+      this.settle('cabeza', from, { from, target: shot.target, speed: shot.speed, note: shot.quality > 0.8 ? '' : shot.timing < 0 ? 'Saltaste antes de tiempo' : 'Le diste tarde' });
+      return true;
+    }
+    if (this.late < LATE + 0.06) return false;
+    heading.stop();
+    stage.resetTime();
+    this.settle('paso', ball.p);
+    return true;
   }
 
   private touches(p: Spot, arm: number, top: number): boolean {
@@ -540,7 +623,7 @@ export class PassPlay implements Scenelet {
     const skill = guardSkill(level);
     const p = g.toy.group.position;
     const t = this.flight;
-    if (t > 0.1 && this.touches(p, 0.5, GUARD_Y)) {
+    if (t > 0.1 && !this.late && this.touches(p, 0.5, GUARD_Y)) {
       g.toy.play(ball.p.y > 1.1 ? 'header' : 'slide', { stiffness: 26 });
       return true;
     }
@@ -561,11 +644,12 @@ export class PassPlay implements Scenelet {
       }
       return false;
     }
-    // Beaten: runs back towards the danger.
+    // Beaten: runs back to stand between the ball and the goal.
     const to = this.meet ?? ball.p;
     const d = Math.hypot(to.x, to.z) || 1;
+    const back = Math.min(4.6, d * 0.45);
     g.toy.play('run');
-    this.move(g.toy, { x: to.x - (to.x / d) * 1.9, z: to.z - (to.z / d) * 1.9 }, skill.speed * 0.72, dt);
+    this.move(g.toy, { x: to.x - (to.x / d) * back + (g.home.x - to.x) * 0.16, z: to.z - (to.z / d) * back }, skill.speed * 0.72, dt);
     return false;
   }
 
@@ -595,12 +679,8 @@ export class PassPlay implements Scenelet {
 
   private receive(): void {
     const { ball } = this.stage;
-    const { finish, back } = this.setup.plan;
-    const mp = this.mate.group.position;
-    const speed = ball.speed();
-    const y = ball.p.y;
-    const head = y > 1.15 && ball.p.z < 13;
-    if (!head && speed > MAX_TOUCH) {
+    const { finish } = this.setup.plan;
+    if (ball.speed() > MAX_TOUCH) {
       // Bounces off the shin and away.
       ball.v.x = ball.v.x * 0.25 + range(-3, 3);
       ball.v.z *= 0.3;
@@ -608,14 +688,13 @@ export class PassPlay implements Scenelet {
       this.settle('fuerte', ball.p);
       return;
     }
-    if (head) this.settle('cabeza', ball.p, y);
-    else if (finish === 'pared') this.settle('pared', back ?? mp, y);
-    else if (finish === 'control') this.settle('control', mp, y);
-    else this.settle('primera', { x: clamp(ball.p.x, -11, 11), z: clamp(ball.p.z, 5, 19) }, y);
+    // Dead on the spot, before the next step of the ball: the finish starts right here.
+    ball.active = false;
+    this.settle(finish === 'cabeza' ? 'primera' : finish, ball.p);
   }
 
-  /** How good the cross was: close to goal, unmarked and at head height. */
-  private quality(at: Spot, y: number): number {
+  /** How good the cross is: close to goal, unmarked and at head height. */
+  private crossQuality(at: Spot, y: number): number {
     const near = 1 - smoothstep(4, 12, Math.hypot(at.x, at.z));
     const centred = at.z / (Math.hypot(at.x, at.z) || 1);
     let marker = 9;
@@ -628,49 +707,34 @@ export class PassPlay implements Scenelet {
     return clamp(0.18 + 0.82 * (near * 0.38 + centred * 0.2 + free * 0.27 + height * 0.15));
   }
 
-  private coverAt(at: Spot): number {
-    const d = Math.hypot(at.x, at.z) || 1;
-    // Near the goal there is no time for anyone to stand in the way.
-    if (d < 14) return 0;
-    let n = 0;
-    for (const g of this.guards) {
-      const p = g.toy.group.position;
-      const ahead = ((at.x - p.x) * at.x + (at.z - p.z) * at.z) / d;
-      const aside = Math.abs((at.x - p.x) * at.z - (at.z - p.z) * at.x) / d;
-      if (ahead > 0.8 && aside < 5.5) n++;
-    }
-    return n;
-  }
-
-  private settle(reason: PassResult['reason'], at: Spot, y = 0): void {
+  private settle(reason: PassResult['reason'], at: Spot, header: HeadedShot | null = null): void {
     if (this.phase === 'after') return;
     this.phase = 'after';
+    this.calm();
     const ok = reason === 'control' || reason === 'primera' || reason === 'cabeza' || reason === 'pared';
-    const cover = ok ? this.coverAt(at) : 0;
-    const spot = reason === 'control' ? shootingSpot(at, cover === 0) : { x: at.x, z: at.z };
-    this.finish?.({ ok, reason, at: spot, y, quality: ok ? this.quality(spot, y) : 0, cover });
+    this.finish?.({ ok, reason, at: { x: at.x, z: at.z }, header });
   }
 
-  /** A few touches towards the shot, so the finish starts in motion. */
-  private carry(dt: number): void {
-    const runner = this.setup.plan.finish === 'pared' ? this.passer : this.mate;
-    const to = this.carrying!;
-    this.move(runner, to, 5.6, dt);
-    if (runner === this.mate) {
-      this.roll(runner, 0.55 + Math.abs(Math.sin(this.t * 7)) * 0.3, dt);
-      this.stage.spinBall(dt);
-    }
-    for (const g of this.guards) {
-      const p = runner.group.position;
-      this.move(g.toy, { x: p.x + g.home.x * 0.2, z: p.z + 2.4 }, 3.4, dt);
-    }
+  /** The ball dies under the boot, on the very spot where it was met. */
+  private settleBall(dt: number): void {
+    const { ball } = this.stage;
+    ball.p.y = damp(ball.p.y, BALL_R, 16, dt);
+    copy3(ball.prev, ball.p);
+    this.stage.spinBall(dt);
+  }
+
+  /** The passer runs onto the return of a one-two. */
+  private chaseReturn(dt: number): void {
+    const b = this.ballSpot();
+    const yaw = Math.atan2(-b.x, -b.z);
+    this.move(this.passer, { x: b.x - Math.sin(yaw) * 0.9, z: b.z - Math.cos(yaw) * 0.9 }, 5.8, dt);
   }
 
   private async epilogue(r: PassResult): Promise<void> {
     const { stage, mate, passer } = this;
     const { hud, audio, ball } = stage;
     stage.fx.trail.stop();
-    stage.hud.timer(null);
+    this.calm();
     stage.control.stop();
     if (r.ok) {
       if (r.reason === 'cabeza') {
@@ -679,48 +743,51 @@ export class PassPlay implements Scenelet {
         return;
       }
       audio.pass();
-      if (r.reason === 'control') {
-        ball.active = false;
-        if (r.cover) hud.toast('Al pie', 'info', 'Te tapan el arco: buscá el hueco', 1.1, true);
-        else hud.toast('¡Qué pase!', 'goal', 'Ahora definí', 0.95);
-        this.carrying = r.at;
-        mate.play('run');
-        await stage.wait(0.72, true);
-      } else if (r.reason === 'primera') {
-        ball.active = false;
-        hud.toast('¡De primera!', 'goal', '', 0.8);
-        stage.slow(0.4, 0.3);
-        await stage.wait(0.25, true);
-      } else {
-        // Lays it back into the path of the passer.
+      if (r.reason === 'pared') {
+        // Laid back into the path of the passer, who shoots from wherever it stops.
+        const { back } = this.setup.plan;
         const p = ball.p;
-        const d = Math.hypot(r.at.x - p.x, r.at.z - p.z);
+        const to = back ?? { x: p.x, z: p.z + 2 };
+        const d = Math.hypot(to.x - p.x, to.z - p.z);
         const time = 0.62;
         p.y = BALL_R;
-        ball.launch(v3((r.at.x - p.x) / time, d * 0.05, (r.at.z - p.z) / time), v3());
+        ball.launch(v3((to.x - p.x) / time, d * 0.05, (to.z - p.z) / time), v3());
         mate.play('kickRasante', { stiffness: 34 });
-        hud.toast('¡Tomá y dámela!', 'goal', '', 0.8);
-        const yaw = Math.atan2(-r.at.x, -r.at.z);
-        this.carrying = { x: r.at.x - Math.sin(yaw) * 0.9, z: r.at.z - Math.cos(yaw) * 0.9 };
+        hud.toast('¡Tomá y dámela!', 'goal', 'Ahora pegale vos', 0.9);
+        this.wallPass = true;
         passer.play('run');
+        const mid = copy3(v3(), p);
+        stage.director.set(
+          passShot(stage.engine, { ball: () => ball.p, focus: () => ({ x: 0, z: 0 }), keep: () => [{ x: mid.x * 0.6, z: 4 }], height: 4.2 }),
+          0.6,
+        );
         await stage.wait(time, false);
         ball.active = false;
+        this.wallPass = false;
+        r.at = { x: ball.p.x, z: ball.p.z };
+        return;
       }
-      this.carrying = null;
+      ball.active = false;
+      ball.w.x = ball.w.y = ball.w.z = 0;
+      this.trapped = true;
+      if (r.reason === 'control') hud.toast('¡Qué pase!', 'goal', 'Ahora definí', 0.95);
+      else hud.toast('¡De primera!', 'goal', 'Pegale ya', 0.8);
+      mate.play('ready');
+      await stage.wait(0.26, true);
+      ball.p.y = BALL_R;
+      this.trapped = false;
       return;
     }
     mate.mood = 'sad';
     if (r.reason !== 'cortado') mate.play('slump');
-    if (r.reason === 'offside') {
-      audio.whistle();
-      hud.toast('¡Offside!', 'miss', 'Hay que largarla antes');
-    } else if (r.reason === 'cortado') {
+    if (r.reason === 'paso') hud.toast('¡Se le pasó!', 'miss', 'Tocá el arco justo cuando se cierra el aro');
+    else if (r.reason === 'cortado') {
       audio.body();
       hud.toast('¡La cortaron!', 'miss', this.cutNote());
     } else if (r.reason === 'robo') {
       ball.active = false;
       audio.body();
-      hud.toast('¡Te la robaron!', 'miss', 'Soltala un poco antes');
+      hud.toast('¡Te la robaron!', 'miss', 'Pasala antes de que se cierre el aro rojo');
     } else if (r.reason === 'arquero') {
       audio.glove();
       hud.toast('¡Del arquero!', 'miss', 'Más lejos del arco');
@@ -750,19 +817,12 @@ export class PassPlay implements Scenelet {
   /** `keep` lists who stays on the pitch for the finish. */
   dispose(keep: readonly Toy[] = []): void {
     this.marks.removeFromParent();
-    this.ring.geometry.dispose();
-    this.ring.material.dispose();
+    this.ring.dispose();
+    this.threat.dispose();
     for (const a of this.arrows) {
       a.geometry.dispose();
       a.material.dispose();
     }
     for (const t of [this.passer, this.mate, this.keeper, ...this.guards.map((g) => g.toy)]) if (!keep.includes(t)) this.stage.removeToy(t);
   }
-}
-
-/** Where the runner sets the ball up: all the way in when clear, a couple of touches on otherwise. */
-function shootingSpot(p: Spot, clear: boolean): Spot {
-  const z = clear ? clamp(p.z - 6, 9.5, 17) : clamp(p.z - 3, 12, 25);
-  // Wide receptions drift inside, where there is an angle to shoot.
-  return { x: clamp(p.x * (z / Math.max(p.z, 1)), -8.5, 8.5), z };
 }

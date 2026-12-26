@@ -5,16 +5,15 @@ import {
   InstancedBufferAttribute,
   InstancedMesh,
   Mesh,
-  MeshLambertMaterial,
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
   RingGeometry,
-  CircleGeometry,
   type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeRng, range } from '../core/math';
+import { block, quadsGeometry } from '../core/voxel';
 import { GRASS_TILE, grassTexture } from './textures';
 import type { Theme } from './themes';
 
@@ -59,17 +58,20 @@ dots.push({ x: 0, z: PITCH_LEN / 2, r: 0.2 });
 arcs.push({ x: -PITCH_HALF_W, z: 0, r: 1, from: 0, to: Math.PI / 2 });
 arcs.push({ x: PITCH_HALF_W, z: 0, r: 1, from: Math.PI / 2, to: Math.PI });
 
+/** Room a clump takes around its centre. */
+const CLUMP = 0.1;
+
 function onLine(x: number, z: number): boolean {
-  for (const s of segs) if (Math.abs(x - s.x) <= s.w / 2 && Math.abs(z - s.z) <= s.d / 2) return true;
+  for (const s of segs) if (Math.abs(x - s.x) <= s.w / 2 + CLUMP && Math.abs(z - s.z) <= s.d / 2 + CLUMP) return true;
   for (const a of arcs) {
     const dx = x - a.x;
     const dz = z - a.z;
-    if (Math.abs(Math.hypot(dx, dz) - a.r) > HALF_LINE) continue;
+    if (Math.abs(Math.hypot(dx, dz) - a.r) > HALF_LINE + CLUMP) continue;
     const ang = Math.atan2(dz, dx);
     if (ang >= a.from && ang <= a.to) return true;
     if (a.to - a.from > 6) return true;
   }
-  for (const d of dots) if (Math.hypot(x - d.x, z - d.z) <= d.r) return true;
+  for (const d of dots) if (Math.max(Math.abs(x - d.x), Math.abs(z - d.z)) <= d.r + CLUMP) return true;
   return false;
 }
 
@@ -88,7 +90,7 @@ function linesGeometry(): BufferGeometry {
     parts.push(g);
   }
   for (const d of dots) {
-    const g = new CircleGeometry(d.r, 20);
+    const g = new PlaneGeometry(d.r * 1.8, d.r * 1.8);
     g.rotateX(-Math.PI / 2);
     g.translate(d.x, 0, d.z);
     parts.push(g);
@@ -99,12 +101,13 @@ function linesGeometry(): BufferGeometry {
 }
 
 const PATCH = 9.5;
+const CELL = 0.125;
 
-/** Ground, painted lines and a patch of real grass blades near the action. */
+/** Ground, painted lines and little clumps of grass near the action. */
 export class Pitch {
   readonly group = new Group();
   private readonly ground: Mesh<PlaneGeometry, MeshStandardMaterial>;
-  private readonly tufts: InstancedMesh<BufferGeometry, MeshLambertMaterial>;
+  private readonly tufts: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
   private readonly local: Float32Array;
   private readonly painted: InstancedBufferAttribute;
   private readonly uniforms = {
@@ -122,7 +125,7 @@ export class Pitch {
     const plane = new PlaneGeometry(W, L);
     plane.rotateX(-Math.PI / 2);
     plane.translate(0, 0, 40);
-    // World-space UVs so the blades can sample exactly the same colour.
+    // World-space UVs so the clumps can sample exactly the same colour.
     const pos = plane.getAttribute('position');
     const uv = new Float32Array(pos.count * 2);
     for (let i = 0; i < pos.count; i++) {
@@ -157,28 +160,19 @@ export class Pitch {
     this.focus(0, 10);
   }
 
-  private buildTufts(count: number): InstancedMesh<BufferGeometry, MeshLambertMaterial> {
-    const p: number[] = [];
-    const n: number[] = [];
-    const rng = makeRng(11);
-    for (let b = 0; b < 4; b++) {
-      const a = (b / 4) * Math.PI + range(-0.3, 0.3, rng);
-      const ox = range(-0.05, 0.05, rng);
-      const oz = range(-0.05, 0.05, rng);
-      const w = 0.017;
-      const h = range(0.034, 0.066, rng);
-      const lean = range(-0.022, 0.022, rng);
-      p.push(ox - Math.cos(a) * w, 0, oz - Math.sin(a) * w);
-      p.push(ox + Math.cos(a) * w, 0, oz + Math.sin(a) * w);
-      p.push(ox + lean, h, oz + lean * 0.6);
-      for (let i = 0; i < 3; i++) n.push(0, 1, 0);
-    }
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', new BufferAttribute(new Float32Array(p), 3));
-    geo.setAttribute('normal', new BufferAttribute(new Float32Array(n), 3));
+  private buildTufts(count: number): InstancedMesh<BufferGeometry, MeshStandardMaterial> {
+    // A clump of three little blocks, without the faces nobody sees.
+    const clump = [
+      ...block(0, 0.045, 0, 0.034, 0.09, 0.034, '#fff'),
+      ...block(0.045, 0.026, 0.02, 0.034, 0.052, 0.034, '#fff'),
+      ...block(-0.02, 0.032, 0.05, 0.034, 0.064, 0.034, '#fff'),
+    ].filter((q) => q.n[1] >= 0);
+    const geo = quadsGeometry(clump);
+    geo.deleteAttribute('color');
     geo.setAttribute('aPainted', this.painted);
 
-    const mat = new MeshLambertMaterial({ side: 2 });
+    // Same finish as the ground, so only the shape stands out.
+    const mat = new MeshStandardMaterial({ roughness: 0.95, envMapIntensity: 0.25 });
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
@@ -187,7 +181,7 @@ export class Pitch {
           `#include <common>
           attribute float aPainted;
           uniform float uTime; uniform float uSway; uniform vec2 uCenter;
-          varying vec2 vGrass; varying float vTip; varying float vPainted;`,
+          varying vec2 vGrass; varying float vTip;`,
         )
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
         .replace(
@@ -195,28 +189,25 @@ export class Pitch {
           `vec3 transformed = vec3(position);
           vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
           float edge = 1.0 - smoothstep(${(PATCH * 0.6).toFixed(2)}, ${PATCH.toFixed(2)}, distance(root.xz, uCenter));
-          transformed.y *= edge * (1.0 - 0.45 * aPainted);
-          vTip = clamp(position.y / 0.06, 0.0, 1.0);
+          // Nothing grows on the painted lines: they stay crisp.
+          transformed *= edge * (1.0 - aPainted);
+          vTip = clamp(position.y / 0.09, 0.0, 1.0);
           float wave = sin(uTime * 2.1 + root.x * 0.9 + root.z * 0.6) + 0.5 * sin(uTime * 4.3 + root.x * 2.1);
-          transformed.x += wave * vTip * vTip * 0.018 * uSway;
-          vGrass = root.xz / ${GRASS_TILE.toFixed(1)};
-          vPainted = aPainted;`,
+          transformed.x += wave * vTip * 0.02 * uSway * edge;
+          vGrass = root.xz / ${GRASS_TILE.toFixed(1)};`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
           uniform sampler2D uGround;
-          varying vec2 vGrass; varying float vTip; varying float vPainted;`,
+          varying vec2 vGrass; varying float vTip;`,
         )
         .replace(
           '#include <map_fragment>',
           `vec3 g = texture2D(uGround, vGrass).rgb;
-          g *= mix(0.88, 1.16, vTip);
-          diffuseColor.rgb = mix(g, vec3(mix(0.86, 1.0, vTip)), vPainted);`,
-        )
-        // Both sides of a blade catch the light like the ground under it.
-        .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
+          diffuseColor.rgb = g * mix(0.96, 1.2, vTip);`,
+        );
     };
 
     const mesh = new InstancedMesh(geo, mat, count);
@@ -225,13 +216,14 @@ export class Pitch {
     for (let i = 0; i < count; i++) {
       const r = Math.sqrt(place()) * PATCH;
       const a = place() * Math.PI * 2;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
+      // On the same squares as the ground, always square to the pitch.
+      const x = Math.round((Math.cos(a) * r) / CELL) * CELL;
+      const z = Math.round((Math.sin(a) * r) / CELL) * CELL;
       this.local[i * 2] = x;
       this.local[i * 2 + 1] = z;
       o.position.set(x, 0, z);
-      o.rotation.y = place() * Math.PI * 2;
-      o.scale.setScalar(range(0.75, 1.3, place));
+      o.rotation.y = Math.floor(place() * 4) * (Math.PI / 2);
+      o.scale.setScalar(range(0.7, 1.15, place));
       o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix);
     }
@@ -240,7 +232,7 @@ export class Pitch {
     return mesh;
   }
 
-  /** Moves the blades around a point and repaints the ones that sit on a line. */
+  /** Moves the clumps around a point and hides the ones that sit on a line. */
   focus(x: number, z: number): void {
     this.tufts.position.set(x, 0, z);
     this.uniforms.uCenter.value.x = x;

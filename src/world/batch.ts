@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 type T3 = [number, number, number];
@@ -25,6 +25,11 @@ export class Batch {
     g.clearGroups();
     this.parts.push(g);
     return this;
+  }
+
+  /** A block by its size and centre: what nearly everything here is made of. */
+  box(w: number, h: number, d: number, color: string, at: T3, rot: T3 = [0, 0, 0]): this {
+    return this.add(new BoxGeometry(w, h, d), color, at, rot);
   }
 
   get empty(): boolean {

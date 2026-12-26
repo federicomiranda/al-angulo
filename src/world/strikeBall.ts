@@ -1,4 +1,5 @@
 import {
+  BufferGeometry,
   CanvasTexture,
   DirectionalLight,
   HemisphereLight,
@@ -9,9 +10,7 @@ import {
   PlaneGeometry,
   Quaternion,
   Scene,
-  SphereGeometry,
   Vector3,
-  type Texture,
 } from 'three';
 import { damp } from '../core/math';
 import type { Engine } from '../core/engine';
@@ -39,13 +38,13 @@ function vignette(): CanvasTexture {
 
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
-const REST = new Quaternion().setFromAxisAngle(X, 0.42).multiply(new Quaternion().setFromAxisAngle(Y, -0.5));
+const REST = new Quaternion().setFromAxisAngle(X, 0.3).multiply(new Quaternion().setFromAxisAngle(Y, -0.36));
 
 /** The real ball, up close: where the player picks the spot to strike. */
 export class StrikeBall {
   readonly scene = new Scene();
   readonly camera = new OrthographicCamera(0, 1, 0, -1, -2000, 2000);
-  private readonly ball: Mesh<SphereGeometry, MeshStandardMaterial>;
+  private readonly ball: Mesh<BufferGeometry, MeshStandardMaterial>;
   private readonly shade: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private spot: BallSpot = { x: 0, y: 0, r: 100 };
   private from: BallSpot = this.spot;
@@ -55,16 +54,16 @@ export class StrikeBall {
   private readonly q = new Quaternion();
 
   constructor(private readonly engine: Engine) {
-    this.ball = new Mesh(new SphereGeometry(1, 64, 48), new MeshStandardMaterial({ roughness: 0.34, envMapIntensity: 0.75 }));
+    this.ball = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, envMapIntensity: 0.75 }));
     this.shade = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: vignette(), transparent: true, depthWrite: false, toneMapped: false }));
     const key = new DirectionalLight('#fff3dc', 2.5);
     key.position.set(-0.7, 1.1, 1.2);
     this.scene.add(this.shade, this.ball, key, new HemisphereLight('#eaf4ff', '#5f7a66', 1.25));
   }
 
-  setTexture(map: Texture): void {
-    this.ball.material.map = map;
-    this.ball.material.needsUpdate = true;
+  /** Shares the ball on the pitch: whoever made the geometry disposes of it. */
+  setGeometry(g: BufferGeometry): void {
+    this.ball.geometry = g;
   }
 
   /** Grows out of the ball on the pitch, so both read as the same one. */

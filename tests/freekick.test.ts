@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { v3, type V3 } from '../src/core/math';
 import { LEVELS, bestKick, bonusMet, checksFor, scoreOf, spareNeeded, starsOf } from '../src/game/data/levels';
-import { BASE_STATS, assistShot, kickError, kickSpeed, launchKick, yawOf, type Strike } from '../src/input/kick';
-import { BALL_R, GOAL_H, POST_X } from '../src/physics/constants';
-import { flyTo, foresee } from '../src/physics/solver';
+import { BASE_STATS, kickSpeed, launchKick, tremble, yawOf, type Strike } from '../src/input/kick';
+import { BallSim } from '../src/physics/ball';
+import { BALL_R, GOAL_H, PHYS_DT, POST_X, WALL_DIST } from '../src/physics/constants';
+import { flyTo, foresee, previewPath } from '../src/physics/solver';
 
 /** Head of a wall player, standing. */
 const WALL_TOP = 1.72;
@@ -48,25 +49,64 @@ describe('the strike point', () => {
     expect(launchKick({ power: 0.8, az: 0 }, { x: 0.05, y: 0 }, 0).spin.side).toBe(0);
   });
 
-  it('goes harder with more power, and only the red zone sprays it', () => {
+  it('goes harder with more power', () => {
     expect(kickSpeed(0.5)).toBeLessThan(kickSpeed(0.9) - 8);
-    const err = (power: number): number => Math.abs(kickError({ power, az: 0 }, { x: 0, y: 0 }, BASE_STATS, () => 1).yaw);
-    expect(err(0.5)).toBe(err(0.9));
-    expect(err(1)).toBeGreaterThan(err(0.9) * 3);
   });
 
-  it('helps a near miss and leaves a wild one alone', () => {
-    const cross = (y: number): [number, number] => {
-      const { kick, end } = fly(v3(0, BALL_R, 17), 0.75, { x: 0, y });
-      const helped = assistShot(v3(0, BALL_R, 17), kick);
-      return [end.y, flyTo(0, v3(0, BALL_R, 17), helped.v, helped.w, still).y];
-    };
-    const near = [-0.3, -0.35, -0.4, -0.45, -0.5].map(cross).find(([y]) => y > GOAL_H && y < 2.75);
-    expect(near).toBeDefined();
-    expect(near![1]).toBeLessThan(near![0]);
-    const [wild, after] = cross(-0.9);
-    expect(wild).toBeGreaterThan(5);
-    expect(after).toBeGreaterThan(GOAL_H + 1);
+  it('has no luck in it: the same kick always flies the same, edge of the ball included', () => {
+    const kick = (): unknown => launchKick({ power: 0.8, az: 0.05 }, { x: 0.92, y: -0.2 }, 0.1);
+    expect(kick()).toEqual(kick());
+  });
+
+  it('trembles in plain sight, and only in the red zone', () => {
+    const swing = (power: number, precision = 1): number => Math.max(...Array.from({ length: 200 }, (_, i) => Math.abs(tremble(power, i / 40, { ...BASE_STATS, precision }))));
+    expect(swing(0.9)).toBe(0);
+    expect(swing(1)).toBeGreaterThan(0.03);
+    expect(swing(1, 1.3)).toBeLessThan(swing(1));
+  });
+
+  it('clears a regulation wall and dips under the bar with medium power and a low strike', () => {
+    // One strike for all of them: further away only asks for a bit more power.
+    for (const [z, power] of [[17, 0.55], [19, 0.6], [21, 0.63], [23, 0.69], [25, 0.74], [28, 0.82]] as const)
+      for (const x of [0, 5]) {
+        const from = v3(x, BALL_R, z);
+        const { end, path } = fly(from, power, { x: 0, y: -0.6 });
+        const over = path.find((p) => Math.hypot(p.x - from.x, p.z - from.z) >= WALL_DIST)!;
+        expect(over.y - BALL_R, `over the wall from ${z}`).toBeGreaterThan(WALL_TOP);
+        expect(end.hit && end.y > BALL_R && end.y < GOAL_H - BALL_R, `under the bar from ${z}: ${end.y}`).toBe(true);
+        // On the way down, as a good free kick does.
+        expect(path[path.length - 1]!.y).toBeLessThan(path[path.length - 30]!.y);
+      }
+  });
+});
+
+describe('the dotted line', () => {
+  it('is the flight of the real ball, step by step, with spin, wind and bounces', () => {
+    for (const [power, strike, wind] of [
+      [0.56, { x: 0.8, y: -0.6 }, v3(4, 0, -2)],
+      [0.95, { x: -0.9, y: 0.1 }, v3(-5, 0, 3)],
+      [0.4, { x: 0.3, y: 0.9 }, still],
+    ] as [number, Strike, V3][]) {
+      const from = v3(3, BALL_R, 22);
+      const kick = launchKick({ power, az: 0.04 }, strike, yawOf(-3, -22));
+      const line = previewPath(from, kick.v, kick.w, wind, 21, []);
+      const ball = new BallSim();
+      ball.reset(from);
+      ball.wind.x = wind.x;
+      ball.wind.z = wind.z;
+      ball.launch(kick.v, kick.w);
+      expect(line.length).toBeGreaterThan(100);
+      for (const p of line) {
+        ball.step(PHYS_DT);
+        expect(p).toEqual(ball.p);
+      }
+    }
+  });
+
+  it('stops where it is told to', () => {
+    const kick = launchKick({ power: 0.6, az: 0 }, { x: 0, y: -0.4 }, 0);
+    const line = previewPath(spot, kick.v, kick.w, still, 6, []);
+    expect(spot.z - line[line.length - 1]!.z).toBeCloseTo(6, 0);
   });
 });
 
@@ -99,11 +139,12 @@ describe('the 30 levels', () => {
     expect(mean(20, 30)).toBeGreaterThan(mean(10, 20));
   });
 
-  it('always leaves a clean line over or around the wall and into the goal', () => {
+  // Tries thousands of kicks: it needs longer than the usual five seconds on a busy machine.
+  it('always leaves a clean line over or around the wall and into the goal', { timeout: 30_000 }, () => {
     for (const l of LEVELS) {
       const from = v3(l.x, BALL_R, l.z);
       const wind = v3(l.wind?.x ?? 0, 0, l.wind?.z ?? 0);
-      const wall = l.wall ? (l.wall.distance ?? 7.6) : 0;
+      const wall = l.wall ? (l.wall.distance ?? WALL_DIST) : 0;
       let clean = 0;
       // Stops at the thirteenth: the rest of the search would not change the verdict
       search: for (let power = 0.35; power <= 1; power += 0.05)

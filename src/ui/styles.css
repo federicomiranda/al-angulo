@@ -31,7 +31,7 @@ body {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  background: #9ccbe6;
+  background: #a4c6d6;
   color: var(--ink);
   font: 500 16px/1.35 var(--text);
   user-select: none;
@@ -107,7 +107,7 @@ strong {
   min-height: 52px;
   padding: 10px 20px;
   border: 0;
-  border-radius: 18px;
+  border-radius: 8px;
   background: var(--face);
   box-shadow: 0 var(--edge) 0 var(--side), 0 calc(var(--edge) + 4px) 10px rgba(18, 34, 38, 0.22);
   color: var(--ink);
@@ -164,7 +164,7 @@ input:focus-visible {
   min-width: 48px;
   min-height: 48px;
   padding: 0;
-  border-radius: 16px;
+  border-radius: 8px;
   font-size: 18px;
 }
 .btn.square {
@@ -233,7 +233,7 @@ input:focus-visible {
   gap: 6px;
   height: 42px;
   padding: 0 14px 0 9px;
-  border-radius: 14px;
+  border-radius: 7px;
   background: var(--paper);
   box-shadow: 0 4px 0 var(--edge-paper);
   font-size: 18px;
@@ -279,7 +279,7 @@ input:focus-visible {
   gap: 14px;
   min-height: 74px;
   padding: 10px 14px;
-  border-radius: 22px;
+  border-radius: 10px;
   text-align: left;
 }
 .mode-icon {
@@ -323,7 +323,7 @@ input:focus-visible {
   padding: 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 28px;
+  border-radius: 12px;
   background: var(--paper);
   box-shadow: 0 7px 0 var(--edge-paper), 0 14px 30px rgba(18, 34, 38, 0.25);
   pointer-events: auto;
@@ -341,14 +341,14 @@ input:focus-visible {
   display: flex;
   gap: 6px;
   padding: 5px;
-  border-radius: 18px;
+  border-radius: 8px;
   background: var(--paper-2);
 }
 .btn.tab {
   flex: 1;
   min-height: 44px;
   padding: 6px 4px;
-  border-radius: 14px;
+  border-radius: 7px;
   background: none;
   box-shadow: none;
   font: 700 15px/1.1 var(--text);
@@ -367,10 +367,6 @@ input:focus-visible {
   width: 64px;
   height: 64px;
 }
-.jersey.huge {
-  width: 104px;
-  height: 104px;
-}
 .teams {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
@@ -381,7 +377,7 @@ input:focus-visible {
   gap: 4px;
   min-height: 96px;
   padding: 8px 4px;
-  border-radius: 18px;
+  border-radius: 8px;
   background: var(--paper-2);
   box-shadow: none;
   font: 650 13.5px/1.1 var(--text);
@@ -427,7 +423,7 @@ input:focus-visible {
   display: grid;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: 5px;
   background: var(--paper-2);
 }
 .slot {
@@ -436,7 +432,7 @@ input:focus-visible {
   gap: 3px;
   height: 21px;
   padding: 0 5px 0 2px;
-  border-radius: 7px;
+  border-radius: 3px;
   font-size: 13px;
 }
 .slot .jersey {
@@ -552,7 +548,7 @@ input:focus-visible {
   max-height: 100%;
   overflow-y: auto;
   padding: 22px 20px 26px;
-  border-radius: 28px;
+  border-radius: 12px;
   background: var(--paper);
   box-shadow: 0 7px 0 var(--edge-paper), 0 18px 40px rgba(18, 34, 38, 0.3);
 }
@@ -625,7 +621,7 @@ input:focus-visible {
   width: 58px;
   height: 58px;
   flex: none;
-  border-radius: 18px;
+  border-radius: 8px;
   background: var(--celeste);
   color: #fff;
   font: 400 28px/1 var(--display);
@@ -670,7 +666,7 @@ input:focus-visible {
   display: grid;
   flex: 1;
   padding: 7px 12px;
-  border-radius: 14px;
+  border-radius: 7px;
   background: var(--paper-2);
   white-space: nowrap;
 }
@@ -680,7 +676,7 @@ input:focus-visible {
 }
 .unlocked {
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: 7px;
   background: #fbeec4;
   font-size: 15px;
 }
@@ -756,11 +752,11 @@ input:focus-visible {
 }
 .standings td:first-child {
   width: 30px;
-  border-radius: 10px 0 0 10px;
+  border-radius: 5px 0 0 5px;
   font-weight: 700;
 }
 .standings td:last-child {
-  border-radius: 0 10px 10px 0;
+  border-radius: 0 5px 5px 0;
 }
 .standings .name {
   text-align: left;
@@ -792,7 +788,7 @@ input:focus-visible {
   display: flex;
   gap: 10px;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: 7px;
   background: var(--paper);
   animation: rise 0.25s;
 }
@@ -826,7 +822,7 @@ input:focus-visible {
   max-width: 560px;
   margin: auto auto 0;
   padding: 14px;
-  border-radius: 28px;
+  border-radius: 12px;
   background: var(--paper);
   box-shadow: 0 7px 0 var(--edge-paper), 0 14px 30px rgba(18, 34, 38, 0.25);
   pointer-events: auto;
@@ -935,7 +931,7 @@ input:focus-visible {
 }
 .board {
   padding: 8px 12px;
-  border-radius: 18px;
+  border-radius: 8px;
   background: var(--paper);
   box-shadow: 0 4px 0 var(--edge-paper);
 }
@@ -953,7 +949,7 @@ input:focus-visible {
   gap: 7px;
   height: 31px;
   padding: 0 6px;
-  border-radius: 11px;
+  border-radius: 5px;
 }
 .shootout .side.turn {
   background: var(--sol);
@@ -1026,13 +1022,13 @@ input:focus-visible {
   min-width: 56px;
   height: 11px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: 3px;
   background: #d3dbd6;
 }
 .track i {
   display: block;
   height: 100%;
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--pasto);
   transform-origin: left;
   transition: transform 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2);
@@ -1079,7 +1075,7 @@ input:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 7px 12px 7px 8px;
-  border-radius: 16px;
+  border-radius: 8px;
   background: var(--ink);
   color: #fff;
   line-height: 1.05;
@@ -1153,7 +1149,7 @@ input:focus-visible {
   height: clamp(150px, 34vh, 290px);
   overflow: hidden;
   border: 4px solid var(--paper);
-  border-radius: 14px;
+  border-radius: 7px;
   background: rgba(29, 47, 56, 0.72);
 }
 .meter-bar i {
@@ -1174,6 +1170,26 @@ input:focus-visible {
   inset: 0 0 auto;
   background: rgba(221, 92, 73, 0.6);
 }
+.meter-goal {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border: 3px solid #fff;
+  background: rgba(107, 227, 138, 0.55);
+  animation: blink 0.8s steps(2, jump-none) infinite;
+}
+@keyframes blink {
+  to {
+    background: rgba(107, 227, 138, 0.95);
+  }
+}
+.meter.goal {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+.meter.goal:not(.on) .meter-tag {
+  opacity: 0;
+}
 .meter-tick {
   position: absolute;
   left: 0;
@@ -1188,7 +1204,7 @@ input:focus-visible {
   display: grid;
   min-width: 74px;
   padding: 5px 12px 6px;
-  border-radius: 14px;
+  border-radius: 7px;
   background: var(--paper);
   box-shadow: 0 3px 0 var(--edge-paper);
   text-align: center;
@@ -1292,7 +1308,7 @@ input:focus-visible {
   align-items: center;
   gap: 10px;
   padding: 6px 7px 6px 14px;
-  border-radius: 14px;
+  border-radius: 7px;
   background: var(--paper);
   box-shadow: 0 3px 0 var(--edge-paper);
   white-space: nowrap;
@@ -1304,7 +1320,7 @@ input:focus-visible {
 }
 .strike-info span {
   padding: 4px 9px;
-  border-radius: 9px;
+  border-radius: 4px;
   background: var(--ink);
   color: #fff;
   font-size: 14px;
@@ -1357,11 +1373,19 @@ input:focus-visible {
   }
   84% {
     opacity: 1;
-    transform: translate(calc(var(--gs) * -0.4), var(--gs));
+    transform: translate(var(--gw), var(--gs));
   }
   100% {
     opacity: 0;
-    transform: translate(calc(var(--gs) * -0.4), var(--gs)) scale(1.12);
+    transform: translate(var(--gw), var(--gs)) scale(1.12);
+  }
+}
+.ghost.spot {
+  animation: ghost-spot 1s infinite cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes ghost-spot {
+  50% {
+    transform: scale(0.82);
   }
 }
 .ghost.strike {
@@ -1385,42 +1409,117 @@ input:focus-visible {
   }
 }
 
-/* Dive marks */
-.dive {
+/* The six panels: thin chalk lines over the goal, and one lit panel */
+.zones {
   display: none;
 }
-.dive.on {
+.zones.on {
   display: block;
 }
-.dive-in {
-  opacity: 0.62;
-  transition: opacity 0.12s, transform 0.12s;
+.zone {
+  fill: rgba(255, 255, 255, 0.04);
+  stroke: rgba(255, 255, 255, 0.4);
+  stroke-width: 1.5;
+  stroke-linejoin: miter;
+  transition: fill 0.1s;
 }
-.dive-dot {
-  fill: rgba(29, 47, 56, 0.38);
-  stroke: rgba(255, 255, 255, 0.85);
-  stroke-width: 2;
-}
-.dive-arrow {
-  fill: none;
-  stroke: #fff;
+.zone.picked {
+  fill: rgba(245, 197, 66, 0.42);
+  stroke: #ffe59a;
   stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
-.dive.picked .dive-in {
-  opacity: 1;
-  transform: scale(1.5);
+.zone.dim {
+  stroke: rgba(255, 255, 255, 0.14);
 }
-.dive.picked .dive-dot {
-  fill: var(--sol);
+.zone.mark {
+  stroke: #ffe59a;
+  stroke-width: 3;
+  animation: zone-mark 0.7s steps(2, jump-none) infinite;
+}
+@keyframes zone-mark {
+  to {
+    fill: rgba(245, 197, 66, 0.45);
+  }
+}
+.dive-spot.mark {
+  animation: spot-mark 0.7s steps(2, jump-none) infinite;
+}
+@keyframes spot-mark {
+  to {
+    opacity: 0.35;
+  }
+}
+.zone-key {
+  fill: rgba(255, 255, 255, 0.72);
+  font: 750 15px var(--text);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.zone.dim + .zone-key {
+  opacity: 0.25;
+}
+.dive-spot,
+.head,
+.head-aim {
+  display: none;
+  fill: none;
+}
+.dive-spot.on,
+.head.on,
+.head-aim.on {
+  display: block;
+}
+.dive-spot circle,
+.dive-spot path {
+  stroke: #ffe59a;
+  stroke-width: 4;
+}
+
+/* Header: the wide ring closes on the still one */
+.head-goal {
   stroke: #fff;
+  stroke-width: 5;
 }
-.dive.picked .dive-arrow {
-  stroke: var(--ink);
+.head-ring {
+  stroke: var(--sol);
+  stroke-width: 7;
 }
-.dive.dim .dive-in {
+.head.clean .head-goal,
+.head.clean .head-ring {
+  stroke: #6be38a;
+  stroke-width: 9;
+}
+.head.done .head-ring {
   opacity: 0;
+}
+.head-aim circle,
+.head-aim path {
+  stroke: #fff;
+  stroke-width: 3.5;
+}
+.head.done .head-aim circle,
+.head.done .head-aim path {
+  stroke: var(--sol);
+}
+.head-word {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 4px 12px;
+  background: var(--ink);
+  color: #fff;
+  font: 400 18px/1.2 var(--display);
+  white-space: nowrap;
+  visibility: hidden;
+}
+.head-word.on {
+  visibility: visible;
+}
+.head-word.good {
+  background: var(--pasto);
+}
+.head-word.bad {
+  background: var(--coral);
 }
 .nudge {
   position: absolute;
@@ -1430,7 +1529,7 @@ input:focus-visible {
   width: 58px;
   height: 58px;
   border: 0;
-  border-radius: 20px;
+  border-radius: 9px;
   background: var(--paper);
   box-shadow: 0 5px 0 var(--edge-paper);
   color: var(--ink);
@@ -1452,28 +1551,64 @@ input:focus-visible {
 .pip {
   position: absolute;
   border: 4px solid var(--paper);
-  border-radius: 18px;
+  border-radius: 8px;
 }
-.shot-clock {
+/* Pressure: fills up as the defender gets closer */
+.pressure {
   position: absolute;
   top: calc(var(--safe-t) + 74px);
   left: 50%;
-  width: min(60vw, 280px);
-  height: 16px;
-  overflow: hidden;
-  border: 4px solid var(--paper);
-  border-radius: 10px;
-  background: rgba(29, 47, 56, 0.6);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(72vw, 300px);
+  padding: 7px 12px 8px 8px;
+  background: var(--ink);
+  color: #fff;
   transform: translateX(-50%);
 }
-.shot-clock i {
+.pressure > .icon {
+  font-size: 19px;
+  color: var(--sol);
+}
+.pressure-in {
+  flex: 1;
+}
+.pressure-text {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.pressure-bar {
+  height: 10px;
+  margin-top: 4px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.2);
+}
+.pressure-bar i {
   display: block;
   height: 100%;
   background: var(--sol);
   transform-origin: left;
 }
-.shot-clock.hurry i {
-  background: var(--coral);
+.pressure.mid .pressure-bar i {
+  background: #ee8d3b;
+}
+.pressure.hurry {
+  background: #a8281d;
+  animation: hurry 0.36s steps(2, jump-none) infinite;
+}
+.pressure.hurry > .icon {
+  color: #fff;
+}
+.pressure.hurry .pressure-bar i {
+  background: #fff;
+}
+@keyframes hurry {
+  to {
+    background: #d63a2c;
+  }
 }
 .toast {
   position: absolute;
@@ -1499,7 +1634,7 @@ input:focus-visible {
 }
 .toast span {
   padding: 6px 14px;
-  border-radius: 12px;
+  border-radius: 6px;
   background: var(--paper);
   font-size: 16px;
   font-weight: 700;
@@ -1536,7 +1671,7 @@ input:focus-visible {
   width: max-content;
   max-width: min(74vw, 380px);
   padding: 10px 16px;
-  border-radius: 16px;
+  border-radius: 8px;
   background: var(--ink);
   color: #fff;
   font-weight: 650;
@@ -1590,6 +1725,229 @@ input:focus-visible {
   text-align: center;
 }
 
+/* The guide to the controls */
+.controls .card {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  max-width: 520px;
+  overflow: hidden;
+}
+.controls-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.controls-body {
+  min-height: min(380px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.guide {
+  display: grid;
+  gap: 14px;
+}
+.how {
+  display: grid;
+  gap: 8px;
+}
+.how h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 400 18px/1.1 var(--display);
+}
+.how-n {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: var(--ink);
+  color: #fff;
+  font: 400 16px/1 var(--display);
+}
+.how-meter {
+  display: flex;
+  height: 30px;
+  border: 3px solid var(--ink);
+  font-size: 13px;
+  font-weight: 750;
+}
+.how-meter span {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.how-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -5px;
+  font-size: 13px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.strike-map {
+  display: grid;
+  grid-template: auto auto auto / 1fr 132px 1fr;
+  align-items: center;
+  justify-items: center;
+  gap: 6px 10px;
+  padding: 10px 8px;
+  background: #2f7a4d;
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.strike-map > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.strike-map .up,
+.strike-map .down {
+  grid-column: 1 / -1;
+}
+.strike-map .left,
+.strike-map .right {
+  flex-direction: column;
+  text-align: center;
+}
+.strike-map .icon {
+  font-size: 20px;
+  color: #ffe59a;
+}
+.strike-ball {
+  width: 132px;
+}
+.strike-ball svg {
+  display: block;
+}
+.how-tip {
+  padding: 9px 12px;
+  background: #fbeec4;
+  font-size: 15px;
+}
+.dive-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.btn.dive-mode {
+  flex-direction: column;
+  padding: 12px 10px 10px;
+  background: var(--paper-2);
+  box-shadow: none;
+  color: var(--ink-soft);
+}
+.btn.dive-mode.on {
+  background: #fbeec4;
+  box-shadow: inset 0 0 0 4px var(--ink);
+  color: var(--ink);
+}
+.dive-mode span,
+.dive-mode svg {
+  display: block;
+  width: 100%;
+  max-width: 150px;
+}
+.key-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 7px 16px;
+  align-items: center;
+  margin: 0;
+}
+.key-list dt {
+  font-weight: 700;
+}
+.key-list dd {
+  margin: 0;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+kbd {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  background: #fff;
+  box-shadow: 0 3px 0 var(--edge-paper), inset 0 0 0 2px var(--edge-paper);
+  font: 750 14px/1 var(--text);
+}
+.setting {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  font-weight: 700;
+}
+.setting .tabs {
+  width: 100%;
+}
+
+/* Tutorial: three numbers in a row, and the name of the one being learnt */
+.board.lesson {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+}
+.lesson ol {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lesson li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lesson li span {
+  display: none;
+}
+.lesson li.on span {
+  display: inline;
+  padding-right: 10px;
+}
+.lesson li b {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 36px;
+  background: var(--paper-2);
+  font: 400 15px/1 var(--display);
+}
+.lesson li.on {
+  background: var(--sol);
+  color: var(--ink);
+}
+.lesson li.on b {
+  background: var(--ink);
+  color: #fff;
+}
+.lesson li.ok b {
+  background: var(--pasto);
+  color: #fff;
+}
+.btn.skip {
+  min-height: 36px;
+  padding: 0 8px;
+  background: none;
+  box-shadow: none;
+  font: 700 15px/1 var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Wide screens: menus sit on the left and leave the pitch in view */
 @media (min-aspect-ratio: 1/1) {
   .home {
@@ -1634,6 +1992,18 @@ input:focus-visible {
     top: var(--safe-t);
     right: calc(var(--safe-r) + 60px);
     min-height: 48px;
+  }
+  /* Under the scoreboard: the goal stays clear. */
+  .pressure {
+    top: calc(var(--safe-t) + 66px);
+    left: var(--safe-l);
+    width: 236px;
+    transform: none;
+  }
+  .setting {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 14px;
   }
   /* Low on the screen: the player on camera is in the middle. */
   .toast.low {
@@ -1752,14 +2122,46 @@ input:focus-visible {
     max-width: 520px;
     padding: 14px 20px 20px;
   }
+  /* Titles on the left and the page on the right, as tall as it gets. */
+  .controls .card {
+    grid-template: auto 1fr auto / 186px minmax(0, 1fr) auto;
+    column-gap: 18px;
+    max-width: 780px;
+    height: 100%;
+  }
+  .controls-body {
+    grid-area: 1 / 2 / 4 / 3;
+    min-height: 0;
+  }
+  .controls-head {
+    display: contents;
+  }
+  .controls-head h2 {
+    align-self: center;
+    font-size: 24px;
+  }
+  .controls-head .btn {
+    grid-area: 1 / 3;
+  }
+  .controls .tabs {
+    grid-area: 2 / 1;
+    flex-direction: column;
+    align-self: start;
+  }
+  .controls .btn.tab {
+    flex: none;
+    min-height: 40px;
+  }
+  .controls .card > .btn {
+    grid-area: 3 / 1;
+    min-height: 44px;
+    padding: 6px 10px;
+    font-size: 14px;
+  }
   .result .actions {
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
     align-items: center;
-  }
-  .jersey.huge {
-    width: 60px;
-    height: 60px;
   }
   .bracket {
     min-height: 0;
@@ -1786,8 +2188,31 @@ input:focus-visible {
   .bracket-panel {
     padding: 10px 16px;
   }
+  .locker .sheet {
+    gap: 6px;
+  }
+  .locker .btn.tab {
+    min-height: 38px;
+  }
+  .locker .items {
+    padding-bottom: 4px;
+  }
+  /* What it is on the left and what it costs on the right. */
+  .item-detail {
+    grid-template-columns: 1fr minmax(140px, 0.8fr);
+    align-items: center;
+  }
+  .item-detail > .btn {
+    min-height: 48px;
+    padding: 6px 12px;
+    font-size: 16px;
+  }
   .toast {
     top: 38%;
+  }
+  /* The name of each move, above the story of the match. */
+  .toast.info:not(.low) {
+    top: 27%;
   }
   /* Clear of the scoreboard, which takes the top corner */
   .meter {
@@ -1798,9 +2223,45 @@ input:focus-visible {
     bottom: 6px;
     max-width: 68vw;
     padding: 6px 14px;
-    border-radius: 12px;
+    border-radius: 6px;
     font-size: 14px;
     text-wrap: pretty;
+  }
+}
+
+/* Short phones, upright: the whole bracket and its button at a glance */
+@media (max-aspect-ratio: 1/1) and (max-height: 740px) {
+  .bracket {
+    min-height: 0;
+  }
+  .bracket-panel {
+    gap: 10px;
+    padding: 10px 14px 16px;
+  }
+  .bracket-list {
+    gap: 3px;
+  }
+  .tie {
+    gap: 0;
+    padding: 1px 3px;
+  }
+  .slot {
+    height: 16px;
+    font-size: 12px;
+  }
+  .slot .jersey {
+    width: 15px;
+    height: 15px;
+  }
+  .next-tie {
+    gap: 6px;
+  }
+  .next-tie .jersey.big {
+    width: 48px;
+    height: 48px;
+  }
+  .next-tie .btn.link {
+    min-height: 36px;
   }
 }
 

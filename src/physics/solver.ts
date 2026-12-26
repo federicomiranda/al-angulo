@@ -2,7 +2,8 @@ import { clamp, copy3, len3, v3, type V3 } from '../core/math';
 import { BallSim, airAcceleration } from './ball';
 import { BALL_R, PHYS_DT, SPIN_DECAY } from './constants';
 
-const DT = 1 / 120;
+/** The same step as the ball in play, so a plan and its shot never drift apart. */
+const DT = PHYS_DT;
 
 export interface Crossing {
   hit: boolean;
@@ -138,6 +139,27 @@ export function foresee(p0: V3, v0: V3, w0: V3, wind: V3, seconds: number, step 
     const speed = ghost.speed();
     out.push({ t: i * PHYS_DT, x: ghost.p.x, y: ghost.p.y, z: ghost.p.z, speed });
     if (speed < 0.25 && ghost.onGround) break;
+  }
+  return out;
+}
+
+const scout = new BallSim();
+const marks: V3[] = [];
+
+/**
+ * First metres of a kick for the dotted line. It is the ball of the game, step
+ * by step at 240 Hz, with its drag, its fading spin, the wind and the bounces.
+ */
+export function previewPath(p0: V3, v0: V3, w0: V3, wind: V3, metres: number, out: V3[]): V3[] {
+  scout.reset(p0);
+  copy3(scout.wind, wind);
+  scout.launch(v0, w0);
+  out.length = 0;
+  for (let i = 0; i < 720; i++) {
+    scout.step(PHYS_DT);
+    // Drawn again every frame: the points are reused.
+    out.push(copy3((marks[i] ??= v3()), scout.p));
+    if (Math.hypot(scout.p.x - p0.x, scout.p.z - p0.z) >= metres) break;
   }
   return out;
 }

@@ -21,7 +21,7 @@ import {
 import type { Theme } from '../world/themes';
 import { clamp } from './math';
 
-export const isTouch = matchMedia('(pointer: coarse)').matches;
+export const isTouch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 export interface PipRect {
   /** CSS pixels from the top-left corner. */

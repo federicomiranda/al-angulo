@@ -1,11 +1,14 @@
+import { isTouch } from './core/engine';
 import { Cancelled, Stage } from './game/stage';
 import { MenuScene } from './game/menu';
 import { Save } from './game/save';
 import { careerMode } from './game/modes/career';
 import { cupMode } from './game/modes/cup';
 import { levelsMode } from './game/modes/levels';
+import { tutorialMode } from './game/modes/tutorial';
 import { button, h, icon } from './ui/dom';
-import { homeScreen } from './ui/screens/home';
+import { controlsCard, keeperToggle } from './ui/screens/controls';
+import { homeScreen, type HomeChoice } from './ui/screens/home';
 import { lockerScreen } from './ui/screens/locker';
 
 /** Owns the save, the stage and the screens, and moves between modes. */
@@ -17,6 +20,7 @@ export class App {
   private readonly pauseBtn: HTMLButtonElement;
   private readonly curtain = h('div.curtain', { 'aria-hidden': 'true' });
   private pausePanel: HTMLElement | null = null;
+  private guide: HTMLElement | null = null;
   private playing = false;
   /** Screens waiting for an answer: nothing to pause while one is open. */
   private asking = 0;
@@ -30,8 +34,10 @@ export class App {
     ui.append(this.pauseBtn, this.layer, this.curtain);
     this.menu = new MenuScene(this.stage);
     addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !this.playing) return;
-      if (this.pausePanel) this.resume();
+      if (e.key !== 'Escape') return;
+      if (this.guide) this.closeControls();
+      else if (!this.playing) return;
+      else if (this.pausePanel) this.resume();
       else this.pause();
     });
     document.addEventListener('visibilitychange', () => {
@@ -43,7 +49,7 @@ export class App {
   ask<T>(build: (done: (value: T) => void) => HTMLElement): Promise<T> {
     if (this.stage.cancelled) return Promise.reject(new Cancelled());
     this.asking++;
-    this.pauseBtn.hidden = true;
+    this.syncPlay();
     return new Promise((resolve) => {
       let el: HTMLElement | null = null;
       let closed = false;
@@ -51,7 +57,7 @@ export class App {
         if (closed) return;
         closed = true;
         this.asking--;
-        this.pauseBtn.hidden = !this.playing || this.asking > 0;
+        this.syncPlay();
         el?.classList.add('leaving');
         setTimeout(() => el?.remove(), 220);
         resolve(value);
@@ -60,6 +66,8 @@ export class App {
       el.classList.add('screen');
       this.layer.append(el);
       this.paintBars();
+      // Enter moves on from any card.
+      if (!isTouch && el.classList.contains('modal')) el.querySelector<HTMLElement>('.btn.sol')?.focus({ preventScroll: true });
     });
   }
 
@@ -80,13 +88,25 @@ export class App {
   /** Switches between browsing and playing: HUD, pause button and hero. */
   setPlaying(on: boolean): void {
     this.playing = on;
-    this.pauseBtn.hidden = !on || this.asking > 0;
     this.stage.hud.show(on);
+    this.syncPlay();
     if (on) this.menu.leave();
     else {
       this.stage.hud.top.replaceChildren();
       this.stage.engine.pip = null;
     }
+  }
+
+  /** The keyboard and the pause button only work when nothing is open on top of the pitch. */
+  private syncPlay(): void {
+    const free = this.playing && !this.pausePanel && !this.guide && this.asking === 0;
+    this.stage.keys.enabled = free;
+    this.pauseBtn.hidden = !free;
+  }
+
+  /** On the home screen with nothing going on: a good moment to load a new version. */
+  get idle(): boolean {
+    return !this.playing && !this.guide && !this.wiping && !!this.layer.querySelector('.home:not(.leaving)');
   }
 
   /** Quick wipe that hides stadium and cast changes. */
@@ -157,10 +177,38 @@ export class App {
         'div.card.center',
         h('h2', 'Pausa'),
         button('Seguir', { cls: 'sol wide', onTap: () => this.resume() }),
-        h('div.row', this.soundButton(), button('Salir al menú', { cls: 'paper grow', onTap: () => this.quit() })),
+        button([icon('help'), 'Controles'], { cls: 'celeste wide', onTap: () => this.openControls() }),
+        h('div.setting', h('span', 'Arquero'), keeperToggle(this)),
+        h('div.row', this.soundButton(), button('Salir al menú', { cls: 'paper grow', onTap: () => this.leave() })),
       ),
     );
     this.layer.append(this.pausePanel);
+    this.syncPlay();
+  }
+
+  /** The guide opens on top of whatever is there: the menu or the pause card. */
+  openControls(onLesson?: () => void): void {
+    if (this.guide) return;
+    this.stage.audio.tap();
+    this.guide = controlsCard(
+      this,
+      () => this.closeControls(),
+      onLesson && ((): void => {
+        this.closeControls();
+        onLesson();
+      }),
+    );
+    this.guide.classList.add('screen');
+    this.layer.append(this.guide);
+    this.syncPlay();
+  }
+
+  private closeControls(): void {
+    this.guide?.remove();
+    this.guide = null;
+    // The pause card may be showing the old choice of keeper.
+    this.pausePanel?.querySelector('.tabs')?.replaceWith(keeperToggle(this));
+    this.syncPlay();
   }
 
   private resume(): void {
@@ -168,9 +216,13 @@ export class App {
     this.pausePanel = null;
     this.stage.paused = false;
     this.stage.audio.tap();
+    // Otherwise the space bar would press the pause button again.
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.syncPlay();
   }
 
-  private quit(): void {
+  /** Out of the mode in play and back to the menu. */
+  leave(): void {
     this.resume();
     this.stage.cancelAll();
   }
@@ -179,10 +231,11 @@ export class App {
 
   async run(): Promise<never> {
     this.toMenu('home', 0);
+    let go: HomeChoice = this.save.data.seen.tutorial ? await homeScreen(this) : 'tutorial';
     for (;;) {
-      const go = await homeScreen(this);
       try {
-        if (go === 'copa') await cupMode(this);
+        if (go === 'tutorial') await tutorialMode(this);
+        else if (go === 'copa') await cupMode(this);
         else if (go === 'libres') await levelsMode(this);
         else if (go === 'carrera') await careerMode(this);
         else await lockerScreen(this);
@@ -191,6 +244,7 @@ export class App {
       }
       this.stage.cancelled = false;
       await this.backHome();
+      go = await homeScreen(this);
     }
   }
 

@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -10,8 +11,6 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   Object3D,
-  PlaneGeometry,
-  SphereGeometry,
   Vector3,
   type Camera,
 } from 'three';
@@ -21,9 +20,9 @@ import { AimArrow } from './aimArrow';
 const MAX = 520;
 const PARTY = ['#ff4d4d', '#ffd02e', '#39b6ff', '#5fd45f', '#ff7fc0', '#ffffff', '#9b6bff'];
 
-/** One instanced pool for confetti, turf and sparks. */
+/** One instanced pool of little blocks for confetti, turf and sparks. */
 export class Particles {
-  readonly mesh: InstancedMesh<PlaneGeometry, MeshLambertMaterial>;
+  readonly mesh: InstancedMesh<BoxGeometry, MeshLambertMaterial>;
   private readonly p = new Float32Array(MAX * 3);
   private readonly v = new Float32Array(MAX * 3);
   private readonly r = new Float32Array(MAX * 3);
@@ -38,8 +37,8 @@ export class Particles {
 
   constructor() {
     this.mesh = new InstancedMesh(
-      new PlaneGeometry(1, 1),
-      new MeshLambertMaterial({ side: DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.08 }),
+      new BoxGeometry(1, 1, 1),
+      new MeshLambertMaterial({ emissive: '#ffffff', emissiveIntensity: 0.08 }),
       MAX,
     );
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -76,8 +75,8 @@ export class Particles {
         dir.x * k + range(-2.4, 2.4),
         dir.y * k + range(-1.5, 2.5),
         dir.z * k + range(-2.4, 2.4),
-        range(0.07, 0.13),
-        range(0.1, 0.18),
+        range(0.06, 0.1),
+        range(0.08, 0.13),
         range(2.2, 3.8),
         1.7,
         3.2,
@@ -120,7 +119,7 @@ export class Particles {
       o.position.set(p[k]!, p[k + 1]!, p[k + 2]!);
       o.rotation.set(r[k]!, r[k + 1]!, 0);
       if (life[i]! <= 0) o.scale.setScalar(0);
-      else o.scale.set(s[i * 2]! * fade, s[i * 2 + 1]! * fade, 1);
+      else o.scale.set(s[i * 2]! * fade, s[i * 2 + 1]! * fade, s[i * 2]! * fade);
       o.updateMatrix();
       this.mesh.setMatrixAt(i, o.matrix);
     }
@@ -202,28 +201,39 @@ export class Trail {
   }
 }
 
-const DOTS = 11;
+const DOTS = 26;
+/** Metres between two marks. */
+const DOT_GAP = 0.62;
 
-/** Dotted hint of the first stretch of the flight, never the landing spot. */
+/** Little cubes along the first metres of the flight, never the landing spot. */
 export class PreviewDots {
-  readonly mesh: InstancedMesh<SphereGeometry, MeshBasicMaterial>;
+  readonly mesh: InstancedMesh<BoxGeometry, MeshBasicMaterial>;
   private readonly o = new Object3D();
   constructor() {
-    this.mesh = new InstancedMesh(new SphereGeometry(0.062, 10, 8), new MeshBasicMaterial({ color: '#fff3b8', transparent: true, opacity: 0.96, fog: false, toneMapped: false }), DOTS);
+    this.mesh = new InstancedMesh(new BoxGeometry(0.105, 0.105, 0.105), new MeshBasicMaterial({ color: '#fff3b8', transparent: true, opacity: 0.96, fog: false, toneMapped: false }), DOTS);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
   }
 
-  show(path: readonly V3[], share = 0.25): void {
-    const n = Math.max(2, Math.floor(path.length * share));
-    for (let i = 0; i < DOTS; i++) {
-      const p = path[Math.min(path.length - 1, Math.round(((i + 1.2) / (DOTS + 0.2)) * n))];
-      if (!p) continue;
+  show(path: readonly V3[]): void {
+    const last = path[path.length - 1];
+    if (!last) return;
+    let far = 0;
+    for (let i = 1; i < path.length; i++) far += Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.y - path[i - 1]!.y, path[i]!.z - path[i - 1]!.z);
+    const n = Math.max(4, Math.min(DOTS, Math.round(far / DOT_GAP)));
+    let walked = 0;
+    let k = 0;
+    for (let i = 1; i < path.length && k < n; i++) {
+      const p = path[i]!;
+      const q = path[i - 1]!;
+      walked += Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+      if (walked < (far * (k + 1)) / n - 1e-6) continue;
       this.o.position.set(p.x, Math.max(0.09, p.y), p.z);
-      this.o.scale.setScalar(1.25 - (i / DOTS) * 0.75);
+      this.o.scale.setScalar(1.2 - (k / n) * 0.55);
       this.o.updateMatrix();
-      this.mesh.setMatrixAt(i, this.o.matrix);
+      this.mesh.setMatrixAt(k++, this.o.matrix);
     }
+    this.mesh.count = k;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.visible = true;
   }

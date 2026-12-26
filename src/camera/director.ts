@@ -161,7 +161,8 @@ export function keeperShot(view: ViewInfo): CameraShot {
     const half = 4.15;
     const fov = view.portrait ? 38 : 40;
     const dist = clamp(half / (Math.tan((fov * Math.PI) / 360) * view.aspect), 6.2, 24);
-    out.pos.set(0, view.portrait ? 4.6 : 2.95, -dist);
+    // A step to the side: the keeper's head never hides the ball on the spot.
+    out.pos.set(view.portrait ? 1.6 : 0.95, view.portrait ? 5.2 : 2.4, -dist);
     out.fov = fitFov(half, dist, view.aspect, 30, 66);
     // Upright, the goal is a thin band: lower it to where the thumbs are.
     const drop = view.portrait ? Math.tan((out.fov * Math.PI) / 360) * dist * 0.2 : 0.1;
@@ -259,5 +260,28 @@ export function passShot(view: ViewInfo, o: PassView, lean: () => number = () =>
     const lx = dx * Math.cos(pan) - dz * Math.sin(pan);
     const lz = dz * Math.cos(pan) + dx * Math.sin(pan);
     out.look.set(out.pos.x + lx * 20, h - Math.tan(pitch) * 20, out.pos.z + lz * 20);
+  };
+}
+
+/**
+ * Over the shoulder of whoever is about to head a cross, with the whole goal in
+ * front. `from` is where the ball comes from: the camera steps to the other
+ * side, so the head never hides the ball.
+ */
+export function headerView(view: ViewInfo, at: V3, from: { x: number; z: number }): CameraShot {
+  const d = Math.max(2, Math.hypot(at.x, at.z));
+  const yaw = Math.atan2(at.x, at.z);
+  const incoming = Math.sin(Math.atan2(from.x - at.x, from.z - at.z) - yaw);
+  const turn = yaw - (Math.sign(incoming) || 1) * (view.portrait ? 0.2 : 0.3);
+  return (out) => {
+    const half = 4.4;
+    const hi = view.portrait ? 60 : 50;
+    const dist = Math.max(d + 4.2, half / (Math.tan((hi * Math.PI) / 360) * view.aspect));
+    // Turns around the forehead, not around the goal.
+    const back = dist - d;
+    out.pos.set(at.x + Math.sin(turn) * back, view.portrait ? 4.1 : 3.3, Math.max(3.4, at.z + Math.cos(turn) * back));
+    out.fov = fitFov(half, dist, view.aspect, 34, hi);
+    // The goal sits above the middle, so the ring on the ball has the centre.
+    out.look.set(at.x * 0.22, view.portrait ? 0.6 : 0.1, 0);
   };
 }

@@ -127,6 +127,31 @@ describe('situations', () => {
       }
     }
   });
+
+  it('shows who is coming for the ball in every pass of open play, and nobody in dead balls', () => {
+    for (const s of all) {
+      if (s.play.kind !== 'pase') continue;
+      const always = s.play.guards.filter((g) => g.role === 'presiona' && g.from === undefined).length;
+      expect(always, s.id).toBe(s.play.still ? 0 : 1);
+    }
+  });
+
+  it('covers the five plays: wing cross, through ball, overlap, cutback and wall pass', () => {
+    const passes = new Map(all.flatMap((s) => (s.play.kind === 'pase' ? [[s.id, s.play] as const] : [])));
+    expect(passes.get('segundopalo')).toMatchObject({ finish: 'cabeza' });
+    expect(Math.abs(passes.get('segundopalo')!.ball.x)).toBeGreaterThan(12);
+    expect(passes.get('filtrado')).toMatchObject({ finish: 'control' });
+    // The one who overlaps starts behind the ball and ends up ahead of it, further out.
+    const lap = passes.get('lateral')!;
+    expect(lap.runner.from.z).toBeGreaterThan(lap.ball.z);
+    expect(lap.runner.path.at(-1)!.z).toBeLessThan(lap.ball.z);
+    expect(lap.runner.path[0]!.x).toBeGreaterThan(lap.ball.x);
+    // A cutback goes away from the goal line.
+    const back = passes.get('centroatras')!;
+    expect(back.runner.path.at(-1)!.z).toBeGreaterThan(back.ball.z);
+    expect(passes.get('pared')).toMatchObject({ finish: 'pared' });
+    expect(passes.get('pared')!.back).toBeDefined();
+  });
 });
 
 describe('kits', () => {

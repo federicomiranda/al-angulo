@@ -12,6 +12,7 @@ const CALLS = {
   wood: ['¡Palo!'],
   bar: ['¡Travesaño!'],
   wall: ['¡A la barrera!'],
+  block: ['¡La taparon!'],
   over: ['A la tribuna'],
   wide: ['¡Afuera!', 'Por poco'],
   late: ['¡Te la sacaron!'],

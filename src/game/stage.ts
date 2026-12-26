@@ -5,6 +5,7 @@ import { Director, portraitShot } from '../camera/director';
 import { Engine, isTouch } from '../core/engine';
 import { clamp, damp, v3, type V3 } from '../core/math';
 import { Effects } from '../fx/particles';
+import { Keys } from '../input/keys';
 import { PointerInput } from '../input/pointer';
 import { BallSim, type BallEvent } from '../physics/ball';
 import { BALL_R } from '../physics/constants';
@@ -17,6 +18,7 @@ import { Stadium } from '../world/stadium';
 import { stadiumById } from '../world/themes';
 import { BALLS } from './data/shop';
 import { KickControl } from './plays/control';
+import { HeaderControl } from './plays/header';
 
 /** Thrown into every pending wait when the player leaves a match. */
 export class Cancelled extends Error {
@@ -49,6 +51,7 @@ export class Stage {
   readonly audio: Synth;
   readonly hud: Hud;
   readonly input: PointerInput;
+  readonly keys = new Keys();
   readonly fx = new Effects();
   readonly goal = new Goal();
   readonly ball = new BallSim();
@@ -56,6 +59,7 @@ export class Stage {
   /** The close-up where the player picks the spot to strike. */
   readonly strikeBall: StrikeBall;
   readonly control: KickControl;
+  readonly heading: HeaderControl;
   pitch!: Pitch;
   stadium!: Stadium;
   paused = false;
@@ -81,6 +85,7 @@ export class Stage {
     this.input = new PointerInput(canvas);
     this.strikeBall = new StrikeBall(this.engine);
     this.control = new KickControl(this);
+    this.heading = new HeaderControl(this);
     const { scene } = this.engine;
     scene.add(this.goal.group, this.ballMesh.mesh, this.fx.group);
     this.setStadium(opts.stadium);
@@ -99,7 +104,7 @@ export class Stage {
     this.pitch?.dispose();
     const spec = stadiumById(id);
     this.stadium = new Stadium(spec, isTouch ? 0.78 : 0.9);
-    this.pitch = new Pitch(spec.theme, isTouch ? 9000 : 16000);
+    this.pitch = new Pitch(spec.theme, isTouch ? 1300 : 2200);
     this.engine.scene.add(this.stadium.group, this.pitch.group);
     this.engine.applyTheme(spec.theme);
     this.goal.setNight(spec.theme.night);
@@ -108,7 +113,7 @@ export class Stage {
 
   setBall(id: string): void {
     this.ballMesh.setDesign((BALLS.find((b) => b.id === id) ?? BALLS[0]!).design);
-    this.strikeBall.setTexture(this.ballMesh.mesh.material.map!);
+    this.strikeBall.setGeometry(this.ballMesh.mesh.geometry);
   }
 
   setFans(colors: readonly string[]): void {
@@ -299,9 +304,10 @@ export class Stage {
     this.ray.setFromCamera(this.ndc, this.engine.camera);
   }
 
-  /** Point of the goal plane under a pixel. */
-  pickGoal(x: number, y: number): V3 | null {
+  /** Point under a pixel, on the goal plane or on another one `z` metres in front of it. */
+  pickGoal(x: number, y: number, z = 0): V3 | null {
     this.aimRay(x, y);
+    GOAL_PLANE.constant = -z;
     const p = this.ray.ray.intersectPlane(GOAL_PLANE, new Vector3());
     return p ? { x: p.x, y: p.y, z: p.z } : null;
   }

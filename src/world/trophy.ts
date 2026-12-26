@@ -1,51 +1,70 @@
-import { CylinderGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, TorusGeometry, Vector2 } from 'three';
+import { BufferGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { Voxels, quadsGeometry } from '../core/voxel';
 
-/** Silhouette of the cup from the foot up: radius, height. */
-const PROFILE: readonly (readonly [number, number])[] = [
-  [0, 0],
-  [0.15, 0],
-  [0.15, 0.035],
-  [0.07, 0.075],
-  [0.042, 0.15],
-  [0.06, 0.19],
-  [0.13, 0.25],
-  [0.195, 0.36],
-  [0.215, 0.49],
-  [0.232, 0.52],
-  [0.2, 0.52],
-  [0.175, 0.4],
-  [0, 0.27],
+const CELL = 0.036;
+const GOLD = '#f7bd2b';
+const PALE = '#ffdc6e';
+const DEEP = '#d18f16';
+const WOOD = '#6a3b26';
+
+/** Half width of every layer of the cup, in cells, from the foot up. */
+const LAYERS: readonly (readonly [number, string])[] = [
+  [5, WOOD],
+  [5, WOOD],
+  [5, WOOD],
+  [4, DEEP],
+  [2, DEEP],
+  [1, GOLD],
+  [1, GOLD],
+  [2, DEEP],
+  [3, GOLD],
+  [4, GOLD],
+  [5, GOLD],
+  [5, GOLD],
+  [5, GOLD],
+  [5, GOLD],
+  [6, PALE],
 ];
 
-/** Shiny two-handled cup. The origin sits under the plinth. */
+/** Two-handled cup made of gold cubes. The origin sits under the plinth. */
 export class Trophy {
   readonly group = new Group();
-  private readonly gold = new MeshStandardMaterial({ color: '#ffc21f', metalness: 0.92, roughness: 0.2, envMapIntensity: 1.6, emissive: '#7a4a00', emissiveIntensity: 0.35 });
-  private readonly wood = new MeshStandardMaterial({ color: '#5b2f1c', roughness: 0.5 });
+  private readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
 
   constructor() {
-    const base = new Mesh(new CylinderGeometry(0.17, 0.19, 0.1, 28), this.wood);
-    base.position.y = 0.05;
-    const cup = new Mesh(new LatheGeometry(PROFILE.map(([x, y]) => new Vector2(x, y)), 36), this.gold);
-    cup.position.y = 0.1;
-    this.group.add(base, cup);
-    for (const s of [-1, 1]) {
-      const handle = new Mesh(new TorusGeometry(0.105, 0.021, 10, 24, Math.PI * 1.15), this.gold);
-      handle.position.set(s * 0.2, 0.47, 0);
-      handle.rotation.z = s > 0 ? -Math.PI * 0.6 : Math.PI * 0.45;
-      this.group.add(handle);
-    }
-    this.group.traverse((o) => {
-      o.castShadow = true;
+    const v = new Voxels();
+    LAYERS.forEach(([r, color], y) => {
+      for (let x = -r; x <= r; x++)
+        for (let z = -r; z <= r; z++) {
+          // Square layers with the corners bitten off.
+          if (r > 2 && Math.abs(x) + Math.abs(z) > r * 2 - (r > 4 ? 2 : 1)) continue;
+          // Hollow at the top, so it reads as a cup from above.
+          if (y >= 13 && Math.max(Math.abs(x), Math.abs(z)) < r - 1) continue;
+          v.set(x, y, z, color);
+        }
     });
+    v.fill([-1, 1, 5], [1, 1, 5], PALE);
+    // A star on the belly and two square handles.
+    v.fill([-1, 11, 5], [1, 11, 5], PALE);
+    v.fill([0, 10, 5], [0, 12, 5], PALE);
+    for (const s of [-1, 1]) {
+      const arm = (x0: number, x1: number, y0: number, y1: number): void =>
+        v.fill([Math.min(s * x0, s * x1), y0, 0], [Math.max(s * x0, s * x1), y1, 0], DEEP);
+      arm(6, 7, 12, 12);
+      arm(8, 8, 9, 12);
+      arm(5, 7, 9, 9);
+    }
+    this.mesh = new Mesh(
+      quadsGeometry(v.quads(CELL, [-CELL / 2, 0, -CELL / 2])),
+      new MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.35, envMapIntensity: 1.5, emissive: '#6b4300', emissiveIntensity: 0.25 }),
+    );
+    this.mesh.castShadow = true;
+    this.group.add(this.mesh);
   }
 
   dispose(): void {
     this.group.removeFromParent();
-    this.group.traverse((o) => {
-      if (o instanceof Mesh) o.geometry.dispose();
-    });
-    this.gold.dispose();
-    this.wood.dispose();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
   }
 }

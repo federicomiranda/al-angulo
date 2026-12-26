@@ -1,4 +1,5 @@
-import { clamp, copy3, v3, type V3 } from '../../core/math';
+import { isTouch } from '../../core/engine';
+import { clamp, type V3 } from '../../core/math';
 import {
   MIN_POWER,
   STRIKE_REACH,
@@ -7,15 +8,16 @@ import {
   readPull,
   readStrike,
   sideToAngle,
+  tremble,
   type Aim,
-  type Kick,
   type Pull,
   type ShotStats,
   type Strike,
 } from '../../input/kick';
+import { actionOf } from '../../input/keys';
 import type { SwipePoint } from '../../input/pointer';
-import { airAcceleration } from '../../physics/ball';
 import { BALL_R } from '../../physics/constants';
+import { previewPath } from '../../physics/solver';
 import type { BallSpot } from '../../world/strikeBall';
 import type { Stage } from '../stage';
 
@@ -28,9 +30,9 @@ export interface KickSetup {
   maxAz(): number;
   /** Metres to the target, for the length of the marks on the grass. */
   reach(): number;
+  /** Metres of the flight that the dotted line gives away. */
+  preview(): number;
   stats: ShotStats;
-  /** Last touch on the kick, such as the gentle help near the posts. */
-  refine?(p0: V3, k: Kick): Kick;
   /** The close-up of the ball opened or closed. */
   onStep(step: 'aim' | 'strike'): void;
   onKick(aim: Aim, strike: Strike): void;
@@ -38,13 +40,20 @@ export interface KickSetup {
 
 type Step = 'off' | 'aim' | 'strike';
 
-/** Share of the way to the target that the preview reveals. */
-const PREVIEW = 0.26;
+/** Where the meter wakes up for whoever plays with the keyboard. */
+const KEY_POWER = 0.5;
 
 /**
  * Two steps, the same for every kick of the game: pull back to choose aim and
- * power, then pick the spot of the ball to strike. Letting go kicks.
+ * power, then pick the spot of the ball to strike. Letting go kicks. The
+ * keyboard walks through the same two steps with arrows and space.
  */
+/** What a lesson asks for: a stretch of the power meter and a spot on the ball. */
+export interface KickGoal {
+  power: readonly [number, number];
+  strike: Strike;
+}
+
 export class KickControl {
   private step: Step = 'off';
   private setup: KickSetup | null = null;
@@ -54,13 +63,17 @@ export class KickControl {
   private hit: Strike = { x: 0, y: 0 };
   private touch: { inside: boolean; x: number; y: number; from: Strike; moved: boolean } | null = null;
   private coach = false;
+  /** Aim driven by the arrows: they hold a value instead of a finger. */
+  private keyed: { power: number; side: number; hold: number } | null = null;
+  private goal: KickGoal | null = null;
+  private clock = 0;
   private readonly path: V3[] = [];
 
   constructor(private readonly stage: Stage) {}
 
   /** True while the finger is choosing something. */
   get busy(): boolean {
-    return this.start !== null || this.step === 'strike';
+    return this.start !== null || this.keyed !== null || this.step === 'strike';
   }
   get phase(): Step {
     return this.step;
@@ -71,20 +84,27 @@ export class KickControl {
     this.toAim();
   }
 
-  /** Shows the gestures with a ghost hand until each one is done once. */
-  teach(): void {
+  /** Shows the gestures with a ghost hand until each one is done once. A goal adds marks to reach for. */
+  teach(goal: KickGoal | null = null): void {
     this.coach = true;
+    this.goal = goal;
     if (this.step === 'aim' && !this.start) this.showCoach();
   }
 
   stop(): void {
     const { hud, fx, input, strikeBall } = this.stage;
-    if (this.step !== 'off') input.use(null);
+    if (this.step !== 'off') {
+      input.use(null);
+      this.stage.keys.use(null);
+    }
     this.step = 'off';
+    this.keyed = null;
     this.start = null;
     this.touch = null;
     this.setup = null;
     this.coach = false;
+    this.goal = null;
+    hud.powerGoal(null);
     hud.power(null);
     hud.pull(null);
     hud.strike(null);
@@ -100,6 +120,7 @@ export class KickControl {
     const { stage } = this;
     this.step = 'aim';
     this.start = null;
+    this.keyed = null;
     this.pull = null;
     this.touch = null;
     stage.hud.strike(null);
@@ -110,9 +131,8 @@ export class KickControl {
     stage.input.use({
       start: (x, y) => {
         this.start = { x, y };
-        stage.hud.guide(null);
-        stage.hud.hint(null);
-        stage.hud.hush();
+        this.keyed = null;
+        this.engage();
         return true;
       },
       move: (p) => this.onPull(p),
@@ -122,7 +142,16 @@ export class KickControl {
       },
       cancel: () => this.dropPull(),
     });
+    stage.keys.use({ press: (code) => this.pressKey(code) });
     if (this.coach) this.showCoach();
+  }
+
+  /** The player got going: notices and lessons get out of the way. */
+  private engage(): void {
+    const { hud } = this.stage;
+    hud.guide(null);
+    hud.hint(null);
+    hud.hush();
   }
 
   private showCoach(): void {
@@ -130,20 +159,25 @@ export class KickControl {
     const { width: w, height: h, portrait } = engine;
     if (this.step === 'aim') {
       const y = h * (portrait ? 0.6 : 0.52);
-      hud.guide('pull', { x: w * 0.5, y }, Math.min(pullLength({ width: w, height: h }, y) * 0.75, h - y - 70));
-      hud.hint('Arrastrá hacia atrás: más lejos, más fuerte. A los costados, apuntás');
+      const { goal } = this;
+      hud.powerGoal(goal?.power ?? null);
+      hud.guide('pull', { x: w * 0.5, y }, Math.min(pullLength({ width: w, height: h }, y) * (goal ? (goal.power[0] + goal.power[1]) / 2 : 0.75), h - y - 70), !goal);
+      hud.hint(goal ? `Arrastrá hacia atrás hasta la marca verde y soltá${isTouch ? '' : ' (o usá ↑ y Espacio)'}` : 'Arrastrá hacia atrás: más lejos, más fuerte. A los costados, apuntás');
     } else if (this.step === 'strike') {
       const b = this.ballSpot();
-      hud.guide('strike', { x: b.x, y: b.y }, b.r);
+      const { goal } = this;
+      if (goal) hud.guide('spot', { x: b.x + goal.strike.x * b.r, y: b.y - goal.strike.y * b.r }, b.r);
+      else hud.guide('strike', { x: b.x, y: b.y }, b.r);
       // Above the ball, or beside it when the screen is too low for that.
       const left = b.x - b.r * 1.5;
       const place = b.x > w * 0.6 ? { x: left * 0.6, y: h - 34, width: left * 0.8 } : { x: b.x, y: b.y - b.r * 1.08 - 118, width: Math.min(w - 40, 400) };
-      hud.hint('Elegí dónde le pegás y soltá. Abajo sube, a los costados dobla', place);
+      hud.hint(goal ? `Tocá el punto de abajo y soltá: por ahí la pelota sube${isTouch ? '' : ' (o ↓ y Espacio)'}` : 'Elegí dónde le pegás y soltá. Abajo sube, a los costados dobla', place);
     }
   }
 
   private dropPull(): void {
     this.start = null;
+    this.keyed = null;
     this.pull = null;
     this.stage.hud.power(null);
     this.stage.hud.pull(null);
@@ -158,9 +192,15 @@ export class KickControl {
     const far = Math.hypot(now.x - start.x, now.y - start.y) > 14;
     // Pull or push is decided once, at the start of the gesture.
     this.pull = readPull(start, now, stage.engine, this.pull && far ? this.pull.mode : undefined);
-    this.aim = { power: this.pull.power, az: sideToAngle(this.pull.side, setup.maxAz()) };
-    stage.hud.power(this.aim.power);
     stage.hud.pull(start, now);
+    this.setAim(this.pull.power, this.pull.side);
+  }
+
+  private setAim(power: number, side: number): void {
+    const { setup, stage } = this;
+    if (!setup) return;
+    this.aim = { power, az: sideToAngle(side, setup.maxAz()) + tremble(power, this.clock, setup.stats) };
+    stage.hud.power(power);
     this.drawArrow();
   }
 
@@ -174,6 +214,7 @@ export class KickControl {
   private lockAim(): void {
     const { stage } = this;
     this.start = null;
+    this.keyed = null;
     stage.hud.pull(null);
     if (this.aim.power < MIN_POWER) {
       this.dropPull();
@@ -210,10 +251,7 @@ export class KickControl {
     navigator.vibrate?.(10);
     stage.hud.power(null);
     stage.hud.hint(null);
-    stage.hud.strike(spot, this.aim.power, () => {
-      stage.audio.back();
-      this.toAim();
-    });
+    stage.hud.strike(spot, this.aim.power, () => this.reaim());
     stage.strikeBall.show({ x: c.x, y: c.y, r: Math.max(6, Math.abs(edge.y - c.y)) }, spot);
     setup.onStep('strike');
     this.showStrike();
@@ -232,6 +270,7 @@ export class KickControl {
         this.touch = null;
         this.showStrike();
       },
+      // The mouse previews a spot before it is pressed.
       hover: (x, y) => {
         const b = this.ballSpot();
         if (Math.hypot(x - b.x, y - b.y) > b.r * 1.15) return;
@@ -271,37 +310,9 @@ export class KickControl {
     if (!setup) return;
     stage.hud.aimStrike(hit, this.ballSpot().r, this.touch !== null);
     const p0 = setup.origin();
-    let k = launchKick(this.aim, hit, setup.base(), setup.stats);
-    if (setup.refine) k = setup.refine(p0, k);
-    this.trace(p0, k, setup.reach() * PREVIEW);
-    stage.fx.dots.show(this.path, 1);
+    const k = launchKick(this.aim, hit, setup.base(), setup.stats);
+    stage.fx.dots.show(previewPath(p0, k.v, k.w, stage.ball.wind, setup.preview(), this.path));
     this.drawArrow();
-  }
-
-  /** First stretch of the flight. The rest is for the player to imagine. */
-  private trace(p0: V3, k: Kick, far: number): void {
-    const { path } = this;
-    path.length = 0;
-    const p = copy3(v3(), p0);
-    const v = copy3(v3(), k.v);
-    const w = copy3(v3(), k.w);
-    const a = v3();
-    const h = 1 / 120;
-    for (let i = 0; i < 260; i++) {
-      airAcceleration(a, v, w, this.stage.ball.wind);
-      v.x += a.x * h;
-      v.y += a.y * h;
-      v.z += a.z * h;
-      p.x += v.x * h;
-      p.y += v.y * h;
-      p.z += v.z * h;
-      if (p.y < BALL_R) {
-        p.y = BALL_R;
-        v.y = 0;
-      }
-      path.push(copy3(v3(), p));
-      if (Math.hypot(p.x - p0.x, p.z - p0.z) >= far) break;
-    }
   }
 
   private kick(): void {
@@ -312,12 +323,76 @@ export class KickControl {
     onKick({ ...aim }, { ...hit });
   }
 
+  // Keyboard ----------------------------------------------------------------------
+
+  private pressKey(code: string): boolean {
+    const a = actionOf(code);
+    if (this.start || this.touch) return false;
+    if (this.step === 'aim') {
+      if (a === 'left' || a === 'right' || a === 'up' || a === 'down') {
+        if (!this.keyed) {
+          this.keyed = { power: KEY_POWER, side: 0, hold: 0 };
+          this.engage();
+        }
+        return true;
+      }
+      if (a === 'ok') {
+        // The first press only wakes the meter up.
+        if (this.keyed) this.lockAim();
+        else {
+          this.keyed = { power: KEY_POWER, side: 0, hold: 0 };
+          this.engage();
+        }
+        return true;
+      }
+      if (a === 'undo' && this.keyed) {
+        this.dropPull();
+        return true;
+      }
+      return false;
+    }
+    if (this.step !== 'strike') return false;
+    if (a === 'ok') this.kick();
+    else if (a === 'undo') this.reaim();
+    else if (a !== 'left' && a !== 'right' && a !== 'up' && a !== 'down') return false;
+    return true;
+  }
+
+  private reaim(): void {
+    this.stage.audio.back();
+    this.toAim();
+  }
+
+  /** Arrows move slowly at first and then faster, for fine and wide changes alike. */
+  private walk(real: number): void {
+    const { keys } = this.stage;
+    const dx = keys.axis('left', 'right');
+    const dy = keys.axis('down', 'up');
+    this.held = dx || dy ? this.held + real : 0;
+    if (!dx && !dy) return;
+    const pace = 0.3 + 0.7 * clamp((this.held - 0.12) / 0.5);
+    if (this.keyed) {
+      this.keyed.side = clamp(this.keyed.side + dx * pace * 1.1 * real, -1, 1);
+      this.keyed.power = clamp(this.keyed.power + dy * pace * 0.6 * real);
+    } else if (this.step === 'strike') {
+      this.engage();
+      this.hit = within({ x: this.hit.x + dx * pace * 1.5 * real, y: this.hit.y + dy * pace * 1.5 * real });
+    }
+  }
+  private held = 0;
+
   /** Keeps the marks glued to a ball that moves and to a window that resizes. */
   update(real: number): void {
     const { stage } = this;
     stage.strikeBall.update(real, this.hit);
-    if (this.step === 'aim' && this.start && this.pull) this.drawArrow();
-    if (this.step !== 'strike') return;
+    if (this.step === 'off') return;
+    this.clock += real;
+    this.walk(real);
+    if (this.step === 'aim') {
+      if (this.keyed) this.setAim(this.keyed.power, this.keyed.side);
+      else if (this.start && this.pull) this.setAim(this.pull.power, this.pull.side);
+      return;
+    }
     stage.strikeBall.move(this.ballSpot());
     this.showStrike();
   }
@@ -325,8 +400,13 @@ export class KickControl {
   /** Kicks straight away. Used by the tests that play on their own. */
   force(aim: Aim, strike: Strike): void {
     this.aim = aim;
-    const d = Math.hypot(strike.x, strike.y);
-    this.hit = d > STRIKE_REACH ? { x: (strike.x / d) * STRIKE_REACH, y: (strike.y / d) * STRIKE_REACH } : strike;
+    this.hit = within(strike);
     this.kick();
   }
+}
+
+/** The boot cannot hit the very edge. */
+function within(s: Strike): Strike {
+  const d = Math.hypot(s.x, s.y);
+  return d > STRIKE_REACH ? { x: (s.x / d) * STRIKE_REACH, y: (s.y / d) * STRIKE_REACH } : s;
 }

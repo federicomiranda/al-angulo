@@ -24,7 +24,9 @@ export const DRAG_K = 0.0125;
 export const MAGNUS_K = 0.006;
 export const SPIN_DECAY = 0.22;
 
-export const MAX_SIDE_SPIN = 78;
+export const MAX_SIDE_SPIN = 62;
+/** Metres from the ball to the wall, as the rules say. */
+export const WALL_DIST = 9.15;
 
 export const PHYS_DT = 1 / 240;
 export const PENALTY_DIST = 11;
