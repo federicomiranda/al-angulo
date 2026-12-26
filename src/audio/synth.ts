@@ -17,6 +17,7 @@ export class Synth {
   private bomboStep = 0;
   private bomboLevel = 0;
   private crowdBase = 0.05;
+  private hot = false;
 
   constructor(muted: boolean) {
     this.muted = muted;
@@ -91,21 +92,37 @@ export class Synth {
   ambience(level: number, bombo = level): void {
     this.crowdBase = 0.02 + level * 0.075;
     this.bomboLevel = bombo;
-    if (this.ctx) this.crowdGain.gain.setTargetAtTime(this.crowdBase, this.ctx.currentTime, 0.6);
+    this.settleCrowd();
+  }
+
+  /** "En Llamas": the stands sing louder and the drums play faster. */
+  heat(on: boolean): void {
+    if (this.hot === on) return;
+    this.hot = on;
+    this.settleCrowd();
+  }
+
+  private settleCrowd(): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.crowdGain.gain.setTargetAtTime(this.crowdBase * (this.hot ? 1.7 : 1) + (this.hot ? 0.03 : 0), t, 0.4);
+    this.crowdTone.frequency.setTargetAtTime(this.hot ? 680 : 520, t, 0.4);
   }
 
   /** Murga-style bass drum pattern from the stands. */
   update(dt: number): void {
-    if (!this.ctx || this.bomboLevel <= 0.02 || this.muted) return;
+    const level = this.hot ? Math.min(1.5, this.bomboLevel * 1.5 + 0.5) : this.bomboLevel;
+    if (!this.ctx || level <= 0.02 || this.muted) return;
     this.bomboTimer -= dt;
     if (this.bomboTimer > 0) return;
-    const pattern = [1, 0, 0, 0.7, 0, 0, 1, 0, 0.6, 0, 1, 0, 0, 0.5, 0.5, 0];
+    const pattern = this.hot ? [1, 0, 0.6, 0.8, 0, 0.6, 1, 0, 0.7, 0.5, 1, 0, 0.8, 0.6, 0.7, 0.4] : [1, 0, 0, 0.7, 0, 0, 1, 0, 0.6, 0, 1, 0, 0, 0.5, 0.5, 0];
     const hit = pattern[this.bomboStep % pattern.length]!;
     this.bomboStep++;
-    this.bomboTimer += 0.148;
-    if (this.bomboTimer < -0.3) this.bomboTimer = 0.148;
+    const beat = this.hot ? 0.132 : 0.148;
+    this.bomboTimer += beat;
+    if (this.bomboTimer < -0.3) this.bomboTimer = beat;
     if (hit > 0) {
-      const v = hit * this.bomboLevel * 0.13;
+      const v = hit * level * 0.13;
       this.tone('sine', 82, 46, v, 0.22);
       this.hiss(300, 1, v * 0.35, 0.05, 'lowpass');
       if (this.bomboStep % 4 === 0) this.hiss(7600, 2, v * 0.2, 0.05, 'bandpass');
@@ -169,12 +186,14 @@ export class Synth {
     this.hiss(900, 0.8, v * 0.1, 0.05);
   }
 
-  /** Swish plus the dry rattle of the strings. */
+  /** A sharp swish, the snap of the strings and the cloth settling down. */
   net(speed: number): void {
-    const v = clamp(speed / 26, 0.25, 1);
-    this.hiss(3200, 0.6, 0.34 * v, 0.34, 'bandpass', 0, 0.012, 1100);
-    this.hiss(6800, 0.9, 0.16 * v, 0.2, 'highpass', 0.02, 0.01);
-    for (let i = 0; i < 4; i++) this.hiss(2400 + i * 500, 4, 0.09 * v, 0.05, 'bandpass', 0.09 + i * 0.055);
+    const v = clamp(speed / 26, 0.3, 1);
+    this.hiss(5200, 0.7, 0.4 * v, 0.16, 'bandpass', 0, 0.003, 2600);
+    this.hiss(2900, 0.6, 0.32 * v, 0.36, 'bandpass', 0.015, 0.01, 900);
+    this.hiss(8200, 0.9, 0.2 * v, 0.14, 'highpass', 0.004, 0.003);
+    this.tone('triangle', 260, 110, 0.16 * v, 0.07);
+    for (let i = 0; i < 5; i++) this.hiss(3000 + i * 520, 5, 0.11 * v * (1 - i * 0.13), 0.035, 'bandpass', 0.075 + i * 0.045, 0.002);
   }
 
   /** Inharmonic partials: a hollow metal tube. */
@@ -271,6 +290,36 @@ export class Synth {
       const base = range(190, 420);
       this.tone('sawtooth', base, base * range(1.15, 1.5), 0.012 * size, range(0.5, 1.1), range(0, 0.4), 0.12);
     }
+  }
+
+  /** A goal to remember: a bright run that climbs higher the more it is worth. */
+  special(mult: number): void {
+    const run = [784, 988, 1175, 1568, 1976, 2349].slice(0, 3 + Math.min(3, Math.round(mult / 2)));
+    run.forEach((f, i) => {
+      this.tone('triangle', f, f, 0.16, 0.32, i * 0.06);
+      this.tone('square', f * 2, f * 2, 0.025, 0.16, i * 0.06);
+    });
+    this.hiss(9000, 1.2, 0.09, 0.5, 'highpass', run.length * 0.06, 0.05);
+  }
+
+  /** The streak catches fire. */
+  ignite(): void {
+    this.hiss(300, 0.7, 0.5, 0.9, 'bandpass', 0, 0.22, 2600);
+    this.hiss(90, 0.8, 0.5, 0.8, 'lowpass', 0.1, 0.1, 400);
+    for (let i = 0; i < 4; i++) this.tone('sine', 88, 46, 0.5, 0.2, 0.35 + i * 0.11);
+    [330, 440, 554, 659].forEach((f, i) => this.tone('sawtooth', f, f, 0.05, 0.4, 0.35 + i * 0.09, 0.01));
+  }
+
+  /** And goes out. */
+  douse(): void {
+    this.hiss(2600, 0.7, 0.2, 0.7, 'bandpass', 0, 0.02, 300);
+  }
+
+  /** "Ojo de Halcón" opens. */
+  eye(): void {
+    this.tone('sine', 620, 1480, 0.15, 0.2);
+    this.tone('sine', 1480, 1480, 0.09, 0.35, 0.14);
+    this.hiss(5200, 3, 0.05, 0.3, 'bandpass', 0, 0.05, 8200);
   }
 
   /** The collective "uuuh". */

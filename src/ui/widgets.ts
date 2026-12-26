@@ -1,4 +1,6 @@
 import { h, icon } from './dom';
+import { TRIES } from '../game/daily';
+import { label, type HistoricGoal } from '../game/data/goals';
 import type { Kit } from '../game/data/teams';
 import { jerseyIcon } from '../world/kits';
 
@@ -91,5 +93,45 @@ export class MatchBoard {
   update(gf: number, ga: number, minute: number): void {
     this.score.textContent = `${gf} - ${ga}`;
     this.clock.textContent = minute > 90 ? `90+${minute - 90}′` : `${minute}′`;
+  }
+}
+
+/** Endless run: goals so far, and the mark to beat. */
+export class SurvivalBoard {
+  readonly el = h('div.board.survival');
+  private readonly count = h('b.score');
+  private readonly best = h('b');
+
+  constructor(private readonly record: number) {
+    this.el.append(h('div', h('small', 'Racha'), this.count), h('div', h('small', 'Récord'), this.best));
+    this.update(0);
+  }
+
+  update(goals: number): void {
+    this.count.textContent = String(goals);
+    this.best.textContent = String(Math.max(this.record, goals));
+    this.el.classList.toggle('record', goals > this.record && this.record > 0);
+  }
+}
+
+/** Goal of the day: which one it is and the tries spent. */
+export class DailyBoard {
+  readonly el = h('div.board.daily-board');
+  private readonly dots = h('span.dots');
+  private readonly note = h('small');
+
+  constructor(g: HistoricGoal, practice: boolean) {
+    this.el.append(h('div.level-title', label(g)), h('div.level-row', this.dots, this.note));
+    if (practice) this.practice();
+    this.update([]);
+  }
+
+  practice(): void {
+    this.dots.hidden = true;
+    this.note.textContent = 'Práctica, sin medalla';
+  }
+
+  update(tries: readonly boolean[]): void {
+    this.dots.replaceChildren(...Array.from({ length: TRIES }, (_, i) => h('i', { class: tries[i] === undefined ? '' : tries[i] ? 'ok' : 'no' }, tries[i] === undefined ? '' : icon(tries[i] ? 'check' : 'cross'))));
   }
 }

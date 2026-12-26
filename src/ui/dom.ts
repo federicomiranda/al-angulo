@@ -52,6 +52,16 @@ export const ICONS = {
   hand: svg('<path d="M9 11.500V4.700a1.900 1.900 0 013.800 0v5.600l4.600 1a2.600 2.600 0 012 2.900l-.6 4.200A3.600 3.600 0 0115.200 21.500h-2.600a4 4 0 01-3-1.400l-4.300-5.100a1.700 1.700 0 012.500-2.300z" fill="#fff" stroke="#1d2f38" stroke-width="1.700"/>', '2 1 20 22'),
   alert: svg('<path d="M12 4v10" stroke-width="4.400"/><path d="M12 19.500v.01" stroke-width="5"/>'),
   help: svg('<path d="M8 8.500a4 4 0 117 2.700c-1.300 1.300-3 1.900-3 4.300" stroke-width="3.200"/><path d="M12 20v.01" stroke-width="4.200"/>'),
+  eye: svg('<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3.200" fill="currentColor"/>'),
+  flame: svg('<path d="M12.500 2.500c.6 3.600 5.900 5.600 5.900 11.300a6.400 6.400 0 01-12.800 0c0-2.700 1.500-4.300 2.500-5.600.4 1.700 1.200 2.500 2.100 2.900-.3-3.200.3-6.300 2.300-8.600z" fill="currentColor"/>'),
+  bolt: svg('<path d="M13.500 2.500L5 13.500h5.500L9.500 21.500 19 10h-6z" fill="currentColor"/>'),
+  share: svg('<path d="M12 15V4M7.500 8L12 3.500 16.500 8M5 13v6.500h14V13" stroke-width="3"/>'),
+  calendar: svg('<rect x="4" y="5.500" width="16" height="15" rx="2.500"/><path d="M4 10.500h16M8.500 3v4M15.500 3v4"/>'),
+  boot: svg('<path d="M4 5h6.500c.6 3.600 3 5.200 6.500 5.700 3 .4 4.500 2 4.500 4.300v2H4z" fill="currentColor"/><path d="M5.500 17v2.500M10 17v2.500M15 17v2.500M19.500 17v2.500"/>'),
+  ball: svg('<circle cx="12" cy="12" r="9"/><path d="M12 8l3.800 2.800-1.500 4.500H9.700l-1.500-4.500z" fill="currentColor"/><path d="M12 8V3.500M15.800 10.800l4.500-1.300M14.300 15.300l2.700 3.700M9.700 15.300L7 19M8.200 10.800L3.700 9.500" stroke-width="2"/>'),
+  pitch: svg('<path d="M4 19V6h16v13" stroke-width="3"/><path d="M2.500 19.500h19M8 6v7M12 6v7M16 6v7M4 10h16" stroke-width="1.700"/>'),
+  medal: svg('<path d="M8 3l4 6 4-6"/><circle cx="12" cy="15" r="6" fill="currentColor"/>'),
+  glove: svg('<path d="M6.500 21v-5L4 11.500a1.700 1.700 0 012.900-1.600L8 11.500V5a1.600 1.600 0 013.200 0v4-5.500a1.600 1.600 0 013.200 0V9 5a1.600 1.600 0 013.200 0v9.500L16.500 21z" fill="currentColor"/>'),
   retry: svg('<path d="M19 12a7 7 0 11-2.2-5.100M19 3.500V8h-4.5"/>'),
 } as const;
 

@@ -3,27 +3,28 @@ import { aimShot } from '../../camera/director';
 import { LevelBoard } from '../../ui/widgets';
 import { checklist, levelIntro, levelsScreen } from '../../ui/screens/levels';
 import { resultScreen } from '../../ui/screens/result';
-import { LEVELS, amount, bestKick, bonusMet, bonusText, checksFor, scoreOf, spareText, starsOf } from '../data/levels';
-import { BOOTS } from '../data/shop';
+import { LEVELS, STAR_CLASS, STAR_PASS, STAR_SPARE, amount, bestKick, classText, isClassy, scoreOf, spareText, starCount, starRing, starsFor } from '../data/levels';
 import { TEAMS, keeperKit, rivalKit } from '../data/teams';
 import { heroLook } from '../menu';
 import { ShootPlay } from '../plays/shoot';
 
 type Next = 'retry' | 'next' | 'list';
 
+/** Coins for each star that was not there before, and for passing again. */
+const STAR_PRIZE = 25;
+const PASS_PRIZE = 10;
+
 export async function levelsMode(app: App): Promise<void> {
   let level: number | null = null;
-  let intro = true;
   for (;;) {
     if (level === null) {
       app.toMenu('far');
       level = await levelsScreen(app);
       if (level === null) return;
     }
-    const next = await playLevel(app, level, intro);
-    intro = next !== 'retry';
+    const next = await playLevel(app, level);
     if (next === 'next') level = Math.min(level + 1, LEVELS.length - 1);
-    else if (next === 'list') {
+    else {
       level = null;
       await app.wipe(() => {
         app.stage.clearToys();
@@ -34,12 +35,13 @@ export async function levelsMode(app: App): Promise<void> {
   }
 }
 
-async function playLevel(app: App, i: number, intro: boolean): Promise<Next> {
+/** Stays on the same pitch for as many goes as the player wants. */
+async function playLevel(app: App, i: number): Promise<Exclude<Next, 'retry'>> {
   const { stage, save } = app;
   const spec = LEVELS[i]!;
   const hero = heroLook(save.data);
-  const boots = BOOTS.find((b) => b.id === save.data.equipped.boots)!;
   const rival = rivalKit(hero.kit, TEAMS[(i * 5 + 3) % TEAMS.length]!);
+  const star = starRing(i);
   const board = new LevelBoard(`Nivel ${i + 1}`, spec.goal.n, spec.goal.type === 'puntos' ? 'pts' : spec.goal.type, spec.kicks);
   let play!: ShootPlay;
   await app.wipe(() => {
@@ -53,11 +55,12 @@ async function playLevel(app: App, i: number, intro: boolean): Promise<Next> {
       shooter: hero,
       keeperKit: keeperKit(rival, hero.kit),
       keeperLevel: spec.keeper,
-      stats: boots.stats,
+      stats: app.stats,
       wall: spec.wall ? { ...spec.wall, kit: rival } : undefined,
       wind: spec.wind,
-      rings: spec.rings,
-      adjust: 1.5,
+      rings: [...(spec.rings ?? []), ...(star ? [star] : [])],
+      orbit: true,
+      quick: true,
       fans: [hero.kit.base, hero.kit.second],
     });
     play.preview();
@@ -66,63 +69,83 @@ async function playLevel(app: App, i: number, intro: boolean): Promise<Next> {
   });
 
   try {
-    if (intro && !(await levelIntro(app, i))) return 'list';
-    let score = 0;
-    let left = spec.kicks;
-    let bonus = false;
-    let guide = !save.data.seen.shoot;
-    play.onOutcome = (r) => {
-      left--;
-      const add = scoreOf(spec, r);
-      score += add;
-      const extra = bonusMet(spec.bonus, r);
-      if (r.outcome === 'gol' && !add) stage.hud.hint(`Lindo gol, pero acá suman ${amount(spec, 2).slice(2)}`);
-      else if (extra && !bonus) stage.hud.hint('Estrella extra: cumpliste el desafío');
-      bonus ||= extra;
-      board.update(score, left, bonus);
-      save.update((d) => {
-        d.seen.shoot = true;
-        if (r.outcome === 'gol') d.stats.goals++;
-        if (r.corner) d.stats.corners++;
-      });
-    };
-    while (left > 0 && score < spec.goal.n) {
-      if (guide) void stage.wait(0.9, true).then(() => play.showGuide(), () => {});
-      guide = false;
-      if (score + bestKick(spec) * left < spec.goal.n) break; // Out of reach: no need to make them kick for nothing.
-      if (left === 1) stage.hud.toast('Último tiro', 'info', '', 1.2, true);
-      await play.take();
-      stage.hud.hint(null);
+    if (!(await levelIntro(app, i))) return 'list';
+    for (;;) {
+      const next = await tryLevel(app, i, play, board);
+      if (next !== 'retry') return next;
     }
-
-    const checks = checksFor(spec, score, left, bonus);
-    const got = starsOf(checks);
-    const before = save.data.levels[i]!;
-    const gained = Math.max(0, got - before.stars) * 25 + (got ? 10 : 4);
-    save.update((d) => {
-      d.levels[i] = { stars: Math.max(before.stars, got), best: Math.max(before.best, score) };
-      d.coins += gained;
-    });
-    stage.audio.whistle(2);
-    const last = i === LEVELS.length - 1;
-    return await resultScreen<Next>(app, {
-      tone: got ? 'win' : 'lose',
-      title: got ? (last ? '¡Los pasaste todos!' : '¡Nivel superado!') : 'Casi casi',
-      line: got
-        ? `${amount(spec, score)}${left ? `, y te ${left === 1 ? 'sobró 1 tiro' : `sobraron ${left} tiros`}` : ' con el último tiro'}.`
-        : `${score ? `Te quedaste en ${amount(spec, score)}` : 'Esta vez no entró'}. ${spec.tip}`,
-      stars: got,
-      body: got ? [checklist([[checks.goal, 'Objetivo cumplido'], [checks.bonus, bonusText(spec)], [checks.spare, spareText(spec)]])] : [],
-      earned: gained,
-      actions: got
-        ? [...(last ? [] : [{ label: 'Siguiente nivel', value: 'next' as const }]), { label: 'Repetir', value: 'retry' }, { label: 'Ver niveles', value: 'list', cls: 'link' }]
-        : [
-            { label: 'Otra vez', value: 'retry' },
-            { label: 'Ver niveles', value: 'list', cls: 'link' },
-          ],
-    });
   } finally {
     play.dispose();
   }
 }
 
+/** One go at the level, with all its kicks. */
+async function tryLevel(app: App, i: number, play: ShootPlay, board: LevelBoard): Promise<Next> {
+  const { stage, save } = app;
+  const spec = LEVELS[i]!;
+  let score = 0;
+  let left = spec.kicks;
+  let classy = false;
+  let guide = !save.data.seen.shoot;
+  board.update(0, left, false);
+  const over = (): boolean => left === 0 || score >= spec.goal.n || score + bestKick(spec) * left < spec.goal.n;
+
+  play.onOutcome = (r) => {
+    left--;
+    const add = scoreOf(spec, r);
+    score += add;
+    const star = isClassy(r) && !classy;
+    classy ||= star;
+    if (r.outcome === 'gol' && !add) stage.hud.hint(`Lindo gol, pero acá suman ${amount(spec, 2).slice(2)}`);
+    else if (star) stage.hud.hint('Tercera estrella en el bolsillo');
+    board.update(score, left, classy);
+    const echo = app.scored(r);
+    if (r.outcome === 'gol') return echo;
+    return { ...echo, next: over() ? 'end' : 'retry', note: left === 1 ? 'Último tiro' : `Te quedan ${left} tiros` };
+  };
+  while (!over()) {
+    if (guide) void stage.wait(0.9, true).then(() => play.showGuide(), () => {});
+    else if (!save.data.seen.orbit) app.teachOrbit();
+    guide = false;
+    if (left === 1 && spec.kicks > 1) stage.hud.toast('Último tiro', 'info', '', 1.1, 'mid');
+    await play.take();
+    stage.hud.hint(null);
+  }
+
+  const got = starsFor(spec, score, left, classy);
+  if (!got) {
+    // No cards and no curtains: straight back to the ball.
+    const { goal } = spec;
+    stage.hud.hint(score ? `Te quedaste en ${amount(spec, score)} de ${goal.n}. ${spec.tip}` : spec.tip);
+    const what = await stage.again({ label: 'Reintentar', note: `Nivel ${i + 1} desde cero`, other: 'Niveles' });
+    stage.hud.hint(null);
+    stage.hud.hushAll();
+    play.rush();
+    return what === 'again' ? 'retry' : 'list';
+  }
+
+  const before = save.data.levels[i]!;
+  const mask = before.mask | got;
+  const earned = (starCount(mask) - starCount(before.mask)) * STAR_PRIZE + PASS_PRIZE;
+  save.update((d) => {
+    d.levels[i] = { mask, best: Math.max(before.best, score) };
+    d.coins += earned;
+  });
+  stage.audio.whistle(2);
+  const last = i === LEVELS.length - 1;
+  const row = (bit: number, text: string): [boolean | null, string] => [!!(mask & bit), text];
+  const missing = 3 - starCount(mask);
+  return resultScreen<Next>(app, {
+    tone: 'win',
+    title: last && !before.mask ? '¡Los pasaste todos!' : mask === 7 && before.mask !== 7 ? '¡Tres estrellas!' : '¡Nivel superado!',
+    line: `${amount(spec, score)}${left ? `, y te ${left === 1 ? 'sobró 1 tiro' : `sobraron ${left} tiros`}` : ' con el último tiro'}.`,
+    stars: starCount(mask),
+    body: [checklist([row(STAR_PASS, 'Pasar el nivel'), row(STAR_SPARE, spareText(spec)), row(STAR_CLASS, classText(i))])],
+    earned,
+    actions: [
+      ...(last ? [] : [{ label: 'Siguiente nivel', value: 'next' as const }]),
+      { label: missing ? `Ir por ${missing === 1 ? 'la que falta' : `las ${missing} que faltan`}` : 'Repetir', value: 'retry' },
+      { label: 'Ver niveles', value: 'list', cls: 'link' },
+    ],
+  });
+}

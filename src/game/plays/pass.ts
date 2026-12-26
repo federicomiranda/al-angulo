@@ -243,8 +243,6 @@ export class PassPlay implements Scenelet {
         origin: () => this.ballSpot(),
         base: () => this.base,
         maxAz: () => 0.72,
-        reach: () => Math.hypot(this.end.x - this.ball0.x, this.end.z - this.ball0.z),
-        preview: () => Math.max(3.4, Math.hypot(this.end.x - this.ball0.x, this.end.z - this.ball0.z) * 0.3) * this.stats.precision,
         stats: this.stats,
         onStep: (step) => {
           if (step === 'strike') this.passer.play(plan.carry ? 'run' : 'ready', { stiffness: 12 });

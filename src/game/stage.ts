@@ -5,7 +5,7 @@ import { Director, portraitShot } from '../camera/director';
 import { Engine, isTouch } from '../core/engine';
 import { clamp, damp, v3, type V3 } from '../core/math';
 import { Effects } from '../fx/particles';
-import { Keys } from '../input/keys';
+import { Keys, actionOf } from '../input/keys';
 import { PointerInput } from '../input/pointer';
 import { BallSim, type BallEvent } from '../physics/ball';
 import { BALL_R } from '../physics/constants';
@@ -72,6 +72,10 @@ export class Stage {
   private timeScale = 1;
   private slowTarget = 1;
   private slowLeft = 0;
+  private freeze = 0;
+  private netHit = false;
+  /** The player's streak is "En Llamas": their ball burns and the stands roar. */
+  fire = false;
   private readonly ray = new Raycaster();
   private readonly ndc = new Vector2();
   private readonly shown = v3();
@@ -112,8 +116,9 @@ export class Stage {
   }
 
   setBall(id: string): void {
-    this.ballMesh.setDesign((BALLS.find((b) => b.id === id) ?? BALLS[0]!).design);
-    this.strikeBall.setGeometry(this.ballMesh.mesh.geometry);
+    const { design } = BALLS.find((b) => b.id === id) ?? BALLS[0]!;
+    this.ballMesh.setDesign(design);
+    this.strikeBall.setDesign(design);
   }
 
   setFans(colors: readonly string[]): void {
@@ -144,7 +149,13 @@ export class Stage {
     this.slowLeft = seconds;
   }
 
+  /** Holds the world still for a blink. Only for impacts: the net, a post. */
+  hitStop(seconds: number): void {
+    this.freeze = Math.max(this.freeze, seconds);
+  }
+
   resetTime(): void {
+    this.freeze = 0;
     this.slowLeft = 0;
     this.slowTarget = 1;
     this.timeScale = 1;
@@ -199,6 +210,50 @@ export class Stage {
     }
   }
 
+  /**
+   * Waits for the player to go again. The button shows at once, and with
+   * `anywhere` a tap on the pitch is enough. The space bar always works.
+   */
+  async again(o: { label: string; note?: string; other?: string; anywhere?: boolean }): Promise<'again' | 'other'> {
+    const guard = this.untilCancelled();
+    try {
+      return await Promise.race([
+        guard.promise,
+        new Promise<'again' | 'other'>((resolve) => {
+          const go = (what: 'again' | 'other'): void => {
+            this.audio.tap();
+            resolve(what);
+          };
+          this.hud.again(o, go);
+          const born = performance.now();
+          this.keys.use({
+            press: (code) => {
+              if (actionOf(code) !== 'ok') return false;
+              go('again');
+              return true;
+            },
+          });
+          if (!o.anywhere) return;
+          this.input.use({
+            start: () => {
+              // The finger that was still on the glass does not count.
+              if (performance.now() - born > 220) go('again');
+              return false;
+            },
+            move: () => {},
+            end: () => {},
+            cancel: () => {},
+          });
+        }),
+      ]);
+    } finally {
+      guard.release();
+      this.hud.again(null);
+      this.keys.use(null);
+      this.input.use(null);
+    }
+  }
+
   /** Stays on until the mode has unwound, so later waits fail as well. */
   cancelled = false;
 
@@ -216,7 +271,9 @@ export class Stage {
     if (this.slowLeft > 0) this.slowLeft -= real;
     else this.slowTarget = 1;
     this.timeScale = damp(this.timeScale, this.slowTarget, this.slowTarget < this.timeScale ? 22 : 7, real);
-    const dt = real * this.timeScale;
+    const still = Math.min(real, this.freeze);
+    this.freeze -= still;
+    const dt = (real - still) * this.timeScale;
 
     this.scenelet?.update(dt, real);
     this.control.update(real);
@@ -228,6 +285,7 @@ export class Stage {
     this.director.update(real);
     this.fx.particles.update(dt);
     this.fx.trail.update(this.shown, this.engine.camera, this.ball.active);
+    this.fx.eye.update(this.engine.camera, real);
     this.pitch.update(real);
     this.stadium.update(real);
 
@@ -258,7 +316,9 @@ export class Stage {
     this.ball.capsules = [];
     this.ball.wind.x = this.ball.wind.z = 0;
     this.goal.reset();
+    this.netHit = false;
     this.fx.trail.clear();
+    this.fx.eye.hide();
     this.shown.x = x;
     this.shown.y = BALL_R;
     this.shown.z = z;
@@ -275,12 +335,18 @@ export class Stage {
       case 'bar':
         audio.clang(e.speed, e.type === 'bar');
         this.goal.rattle(e.speed);
+        this.hitStop(clamp(e.speed / 26, 0.35, 1) * 0.09);
         fx.particles.sparks(e.p);
         this.director.shake(clamp(e.speed / 30) * 0.7);
         navigator.vibrate?.(35);
         break;
       case 'net':
         audio.net(e.speed);
+        if (this.ball.scored && !this.netHit) {
+          this.netHit = true;
+          this.hitStop(clamp(e.speed / 26, 0.4, 1) * 0.1);
+          this.director.shake(clamp(e.speed / 30) * 0.45);
+        }
         break;
       case 'hit':
         if (e.capsule.tag === 'hand') audio.glove();

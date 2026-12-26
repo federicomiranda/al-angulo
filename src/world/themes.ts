@@ -32,6 +32,8 @@ export interface StadiumSpec {
   /** Rows per stand: behind the goal, sides, far end. */
   rows: [number, number, number];
   barrio: boolean;
+  /** Paper raining from the stands, as in 1978. */
+  papelitos?: boolean;
 }
 
 const DAY: Theme = {
@@ -57,7 +59,7 @@ const DAY: Theme = {
 export const STADIUMS: readonly StadiumSpec[] = [
   {
     id: 'sol',
-    name: 'Estadio del Sol',
+    name: 'Estadio de Día',
     blurb: 'Siesta, sol y tribuna llena.',
     theme: DAY,
     seats: ['#5a6c7b', '#526372'],
@@ -68,7 +70,7 @@ export const STADIUMS: readonly StadiumSpec[] = [
   },
   {
     id: 'potrero',
-    name: 'El Potrero',
+    name: 'Potrero de Barrio',
     blurb: 'Donde empezaron todos.',
     theme: { ...DAY, skyTop: '#84b0c8', horizon: '#cdd5cf', grassLight: '#5f8f4a', grassDark: '#558342', hemiGround: '#b8ad98', far: '#9aa78f' },
     seats: ['#77695c', '#6e6054'],
@@ -79,7 +81,7 @@ export const STADIUMS: readonly StadiumSpec[] = [
   },
   {
     id: 'atardecer',
-    name: 'Parque Atardecer',
+    name: 'Estadio al Atardecer',
     blurb: 'La hora en que todo sale lindo.',
     theme: {
       skyTop: '#7c7fa3',
@@ -108,8 +110,8 @@ export const STADIUMS: readonly StadiumSpec[] = [
   },
   {
     id: 'noche',
-    name: 'La Caldera',
-    blurb: 'De noche, con las luces prendidas, tiembla.',
+    name: 'Estadio Mundialista de Noche',
+    blurb: 'Final del mundo, luces prendidas y papelitos.',
     theme: {
       skyTop: '#0b1430',
       skyMid: '#1a2850',
@@ -134,6 +136,7 @@ export const STADIUMS: readonly StadiumSpec[] = [
     roof: '#2a3455',
     rows: [11, 8, 8],
     barrio: false,
+    papelitos: true,
   },
 ];
 

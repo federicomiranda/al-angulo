@@ -20,6 +20,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { damp, makeRng, pick, range } from '../core/math';
 import { Batch } from './batch';
+import { Papelitos } from './papelitos';
 import { PITCH_HALF_W, PITCH_LEN } from './pitch';
 import { ADS, TRAPOS, adsTexture, softDot, traposTexture } from './textures';
 import type { StadiumSpec, Theme } from './themes';
@@ -181,6 +182,10 @@ function sky(theme: Theme): Mesh {
   return m;
 }
 
+/** Half sizes of the ground, stands included, that the houses leave free. */
+const HOUSES_X = 39;
+const HOUSES_Z = 47;
+
 export class Stadium {
   readonly group = new Group();
   /** Everything behind the goal line: hidden when the camera sits there. */
@@ -188,6 +193,7 @@ export class Stadium {
   readonly spec: StadiumSpec;
   readonly crowd: Crowd;
   private readonly clouds: Mesh;
+  private readonly papers: Papelitos | null = null;
   private time = 0;
 
   constructor(spec: StadiumSpec, crowdDensity: number) {
@@ -227,6 +233,10 @@ export class Stadium {
 
     this.clouds = this.makeClouds(theme);
     this.group.add(this.clouds);
+    if (spec.papelitos) {
+      this.papers = new Papelitos(crowdDensity);
+      this.group.add(this.papers.mesh);
+    }
   }
 
   private readonly sideCrowd: Crowd;
@@ -319,9 +329,16 @@ export class Stadium {
     for (let i = 0; i < houses; i++) {
       const a = (i / houses) * Math.PI * 2;
       const r = near + range(0, 12, rng);
-      const x = Math.cos(a) * r * 1.02;
-      const z = 38 + Math.sin(a) * (r + 18);
+      let x = Math.cos(a) * r * 1.02;
+      let z = 38 + Math.sin(a) * (r + 18);
       const w = Math.round(range(5, 8, rng));
+      // None of them stands where the camera goes for a corner kick.
+      const inX = HOUSES_X + w / 2 - Math.abs(x);
+      const inZ = HOUSES_Z + w / 2 - Math.abs(z - 32);
+      if (inX > 0 && inZ > 0) {
+        if (inX < inZ) x += Math.sign(x) * inX;
+        else z += Math.sign(z - 32) * inZ;
+      }
       const h = Math.round(range(4.5, spec.barrio ? 8 : 13, rng));
       b.box(w, h, w, mul(pick(houseColors, rng)), [x, h / 2, z]);
       const roof = mul('#b5604c');
@@ -483,6 +500,7 @@ export class Stadium {
     this.crowd.update(dt);
     this.sideCrowd.update(dt);
     this.clouds.position.x = Math.sin(this.time * 0.012) * 14;
+    this.papers?.update(dt, this.crowd.excitement);
   }
 
   dispose(): void {

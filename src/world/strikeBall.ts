@@ -1,5 +1,4 @@
 import {
-  BufferGeometry,
   CanvasTexture,
   DirectionalLight,
   HemisphereLight,
@@ -10,11 +9,14 @@ import {
   PlaneGeometry,
   Quaternion,
   Scene,
+  SphereGeometry,
   Vector3,
 } from 'three';
 import { damp } from '../core/math';
 import type { Engine } from '../core/engine';
+import type { BallDesign } from '../game/data/shop';
 import type { Strike } from '../input/kick';
+import { dress } from './ball';
 import { canvas, toTexture } from './textures';
 
 export interface BallSpot {
@@ -44,7 +46,7 @@ const REST = new Quaternion().setFromAxisAngle(X, 0.3).multiply(new Quaternion()
 export class StrikeBall {
   readonly scene = new Scene();
   readonly camera = new OrthographicCamera(0, 1, 0, -1, -2000, 2000);
-  private readonly ball: Mesh<BufferGeometry, MeshStandardMaterial>;
+  private readonly ball = new Mesh(new SphereGeometry(1, 72, 48), new MeshStandardMaterial());
   private readonly shade: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private spot: BallSpot = { x: 0, y: 0, r: 100 };
   private from: BallSpot = this.spot;
@@ -54,16 +56,15 @@ export class StrikeBall {
   private readonly q = new Quaternion();
 
   constructor(private readonly engine: Engine) {
-    this.ball = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, envMapIntensity: 0.75 }));
     this.shade = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: vignette(), transparent: true, depthWrite: false, toneMapped: false }));
     const key = new DirectionalLight('#fff3dc', 2.5);
     key.position.set(-0.7, 1.1, 1.2);
     this.scene.add(this.shade, this.ball, key, new HemisphereLight('#eaf4ff', '#5f7a66', 1.25));
   }
 
-  /** Shares the ball on the pitch: whoever made the geometry disposes of it. */
-  setGeometry(g: BufferGeometry): void {
-    this.ball.geometry = g;
+  /** The same skin as the ball on the pitch. */
+  setDesign(d: BallDesign): void {
+    dress(this.ball.material, d);
   }
 
   /** Grows out of the ball on the pitch, so both read as the same one. */

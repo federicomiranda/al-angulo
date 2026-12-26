@@ -36,25 +36,32 @@ const WHITE = [255, 255, 255];
 const SOL = hex('#f4c23c');
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-/** The ball, cube by cube: `.` nothing, `w` white, `k` black. */
-const BALL = [
-  '...wwwww...',
-  '..kkwwwkk..',
-  '.kkwwwwwkk.',
-  'wwwwkkkwwww',
-  'wwwkkkkkwww',
-  'wwwkkkkkwww',
-  'wwwkkkkkwww',
-  'wwwwkkkwwww',
-  '.kkwwwwwkk.',
-  '..kkwwwkk..',
-  '...wwwww...',
-];
-const N = BALL.length;
-const cell = (x, y) => BALL[y]?.[x] ?? '.';
-/** How big each cube is on the icon, and where the ball starts. */
-const CUBE = 0.05;
-const AT = [0.285, 0.265];
+/** The classic ball: twelve pentagons and twenty hexagons, as the game paints it. */
+const PHI = (1 + Math.sqrt(5)) / 2;
+const both = [-1, 1];
+const unit = (v) => v.map((q) => q / Math.hypot(...v));
+const PENTAGONS = both.flatMap((a) => both.flatMap((b) => [[0, a, b * PHI], [a, b * PHI, 0], [b * PHI, 0, a]])).map(unit);
+const HEXAGONS = [...both.flatMap((a) => both.flatMap((b) => both.map((c) => [a, b, c]))), ...both.flatMap((a) => both.flatMap((b) => [[0, b * PHI, a / PHI], [b * PHI, a / PHI, 0], [a / PHI, 0, b * PHI]]))].map(unit);
+const PANELS = [...PENTAGONS.map((n) => ({ n, d: 2.32744, five: true })), ...HEXAGONS.map((n) => ({ n, d: 2.26728, five: false }))];
+/** Leaning a little, so that a pentagon looks almost at the player. */
+const TURN = [0.44, -0.24];
+function ballColour(x, y) {
+  const z = Math.sqrt(Math.max(0, 1 - x * x - y * y));
+  const [ca, sa, cb, sb] = [Math.cos(TURN[0]), Math.sin(TURN[0]), Math.cos(TURN[1]), Math.sin(TURN[1])];
+  const [x1, z1] = [x * ca + z * sa, z * ca - x * sa];
+  const p = [x1, y * cb - z1 * sb, z1 * cb + y * sb];
+  let [best, second, five] = [-9, -9, false];
+  for (const f of PANELS) {
+    const k = (f.n[0] * p[0] + f.n[1] * p[1] + f.n[2] * p[2]) / f.d;
+    if (k > best) [second, best, five] = [best, k, f.five];
+    else if (k > second) second = k;
+  }
+  const seam = !five && best - second < 0.008;
+  const light = 0.7 + 0.36 * clamp(-0.42 * x + 0.62 * y + 0.66 * z);
+  return (five ? hex('#24333f') : seam ? hex('#aab4ba') : [252, 253, 253]).map((q) => Math.min(255, q * light));
+}
+/** Middle and radius of the ball on the icon. */
+const BALL = { x: 0.56, y: 0.54, r: 0.275 };
 
 /** Colour at a point, with x and y in 0..1. A ball tucked in the top corner. */
 function paint(x, y, zoom) {
@@ -79,17 +86,8 @@ function paint(x, y, zoom) {
   for (const [tx, ty, size] of [[0.9, 0.93, 0.05], [0.845, 0.85, 0.07], [0.775, 0.765, 0.095]]) if (Math.max(Math.abs(u - tx), Math.abs(v - ty)) < size / 2 + 0.012) c = SOL;
 
   // Ball
-  const bx = (u - AT[0]) / CUBE;
-  const by = (v - AT[1]) / CUBE;
-  const rim = 0.5;
-  for (const [ox, oy] of [[0, 0], [rim, 0], [-rim, 0], [0, rim], [0, -rim], [rim, rim], [-rim, rim], [rim, -rim], [-rim, -rim]]) if (cell(Math.floor(bx + ox), Math.floor(by + oy)) !== '.') c = INK;
-  const [cx, cy] = [Math.floor(bx), Math.floor(by)];
-  const k = cell(cx, cy);
-  if (k !== '.') {
-    // Light from the top left, one tone per cube.
-    const light = 1.03 - ((cx + cy) / (2 * N)) * 0.2 - ((cx + cy) % 2) * 0.025;
-    c = (k === 'k' ? hex('#24333f') : [250, 252, 252]).map((q) => Math.min(255, q * light));
-  }
+  const d = Math.hypot(u - BALL.x, v - BALL.y);
+  if (d < BALL.r + 0.026) c = d < BALL.r ? ballColour((u - BALL.x) / BALL.r, (BALL.y - v) / BALL.r) : INK;
   return c;
 }
 

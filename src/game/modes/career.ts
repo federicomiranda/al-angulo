@@ -9,7 +9,6 @@ import { lockerScreen } from '../../ui/screens/locker';
 import { resultScreen } from '../../ui/screens/result';
 import { MatchBoard } from '../../ui/widgets';
 import { DIVISIONS, ROUNDS, createCareer, divisionOf, filler, finishMatch, finishSeason, nextRival, planMatch, repBonus, type CareerState, type KeyPlay } from '../career';
-import { BALLS, BOOTS, KITS, STADIUM_ITEMS } from '../data/shop';
 import { mirrored, type PassPlan, type ShotPlan } from '../data/situations';
 import { keeperKit, rivalKit, teamById, type Kit } from '../data/teams';
 import { heroLook } from '../menu';
@@ -68,7 +67,6 @@ async function playMatch(app: App, c: CareerState): Promise<void> {
   const hero = careerHero(app, c);
   const away = rivalKit(hero.kit, rival);
   const plan = planMatch(c);
-  const boots = BOOTS.find((b) => b.id === save.data.equipped.boots)!;
   const fans = [hero.kit.base, hero.kit.second];
   const board = new MatchBoard({ short: team.short, kit: hero.kit }, { short: rival.short, kit: away });
   const ticker = new Ticker();
@@ -135,15 +133,12 @@ async function playMatch(app: App, c: CareerState): Promise<void> {
 
       let goal = false;
       if (situation.play.kind === 'atajar') {
-        const defend = await swap(app, () => new DefendPlay(stage, { shooter: randomLook(away, 9, { hero: true }), keeperKit: keeperKit(hero.kit, away), level, fans, mode: () => save.data.keeper }));
+        const defend = await swap(app, () => new DefendPlay(stage, { shooter: randomLook(away, 9, { hero: true }), keeperKit: keeperKit(hero.kit, away), level, fans, reach: app.reach, mode: () => save.data.keeper }));
         try {
           defend.onOutcome = (r) => {
             if (r.outcome === 'gol') ga++;
             board.update(gf, ga, minute);
-            save.update((x) => {
-              x.seen.keep = true;
-              if (r.outcome === 'atajada') x.stats.saves++;
-            });
+            return app.saved(r);
           };
           const r = await defend.face(save.data.seen.keep ? null : keepHint(save.data.keeper));
           ticker.say(minute, r.outcome === 'gol' ? `Penal y gol de ${rival.name}.` : '¡No entró el penal de ellos!', r.outcome === 'gol' ? 'bad' : 'good');
@@ -151,7 +146,7 @@ async function playMatch(app: App, c: CareerState): Promise<void> {
           defend.dispose();
         }
       } else {
-        goal = await attack(app, play, level, { hero, away, boots: boots.stats, fans, onGoal: () => board.update(gf + 1, ga, minute) });
+        goal = await attack(app, play, level, { hero, away, boots: app.stats, fans, onGoal: () => board.update(gf + 1, ga, minute) });
         if (goal) {
           gf++;
           mine++;
@@ -228,7 +223,7 @@ function shotSetup(plan: ShotPlan, base: Base, level: number, away: Kit): ShootS
     x: plan.penalty ? 0 : plan.ball.x + j(1),
     z: plan.penalty ? 11 : plan.ball.z + j(0.8),
     penalty: plan.penalty,
-    adjust: plan.adjust,
+    orbit: plan.orbit,
     rush: plan.rush ? plan.rush * lerp(0.9, 1.25, level) : undefined,
     timeLimit: plan.clock ? plan.clock - level * 1.4 : undefined,
     presser: plan.clock ? away : undefined,
@@ -242,18 +237,11 @@ async function take(app: App, play: ShootPlay, onGoal: () => void, go: (p: Shoot
   const { stage, save } = app;
   play.onOutcome = (r) => {
     if (r.outcome === 'gol') onGoal();
-    save.update((d) => {
-      if (r.outcome === 'gol') d.stats.goals++;
-      if (r.corner) d.stats.corners++;
-    });
+    return app.scored(r);
   };
   if (!save.data.seen.shoot) void stage.wait(0.9, true).then(() => play.showGuide(), () => {});
   try {
-    const { outcome } = await go(play);
-    save.update((d) => {
-      d.seen.shoot = true;
-    });
-    return outcome === 'gol';
+    return (await go(play)).outcome === 'gol';
   } finally {
     play.dispose();
   }
@@ -310,7 +298,6 @@ async function passMove(app: App, plan: PassPlan, level: number, o: AttackCast):
 async function closeSeason(app: App): Promise<Podium | null> {
   const { save, stage } = app;
   const before = save.data.career!;
-  const best = before.best;
   const end = finishSeason(before);
   const top = before.division === DIVISIONS.length - 1;
   const earned = end.champion ? 150 + before.division * 80 : end.promoted ? 90 + before.division * 50 : 20;
@@ -320,12 +307,11 @@ async function closeSeason(app: App): Promise<Podium | null> {
   });
   const podium = end.champion ? await openPodium(app, careerHero(app, before)) : null;
   if (end.promoted && !end.champion) stage.celebrateGoal(1, ['#ffd02e', '#ffffff']);
-  const unlocked = end.career.best > best ? [...KITS, ...BOOTS, ...BALLS, ...STADIUM_ITEMS].filter((x) => x.division === end.career.best).map((x) => x.name) : [];
   await resultScreen(app, {
     tone: end.champion || end.promoted ? 'win' : 'draw',
     title: end.champion && top ? '¡Campeón del mundo!' : end.champion ? '¡Campeón!' : end.promoted ? '¡Avanzaste de etapa!' : `Terminaste ${end.place}.º`,
     line: end.promoted ? `La temporada que viene jugás la etapa ${DIVISIONS[end.career.division]!.name}.` : top ? 'Otra temporada para defender la camiseta.' : 'Los dos primeros avanzan. La próxima es tuya.',
-    body: [standings(before), unlocked.length ? h('p.unlocked', h('b', 'Nuevo en el vestuario: '), unlocked.join(', ')) : null],
+    body: [standings(before)],
     earned,
     podium: end.champion,
     actions: [{ label: 'Nueva temporada', value: null }],

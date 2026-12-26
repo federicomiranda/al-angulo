@@ -9,8 +9,9 @@ import { BASE_STATS, launchKick, styleOf, yawOf, type Aim, type Kick, type ShotS
 import type { BallEvent } from '../../physics/ball';
 import { BALL_R, BAR_Y, HALF_W, POST_X, WALL_DIST } from '../../physics/constants';
 import { flyTo, reachPlane, solveAim } from '../../physics/solver';
-import { call } from '../../ui/strings';
+import { call, featCall } from '../../ui/strings';
 import type { Kit } from '../data/teams';
+import { goalFeats, isCorner, multOf, readMiss, type FeatId, type Miss, type MissFacts, type WallPass } from '../feats';
 import type { KickGoal } from './control';
 import type { Scenelet, Stage } from '../stage';
 
@@ -21,6 +22,8 @@ export interface RingSpec {
   points: number;
   /** Swing in metres and seconds per cycle. */
   move?: { x: number; y: number; period: number };
+  /** Gives the star of the level instead of points. */
+  star?: boolean;
 }
 
 export interface WallSpec {
@@ -51,14 +54,18 @@ export interface ShootSetup {
   wall?: WallSpec & { kit: Kit };
   wind?: { x: number; z: number };
   rings?: readonly RingSpec[];
-  /** Metres the kick can be moved to each side before shooting. */
-  adjust?: number;
+  /** The player can walk around the ball to choose the angle. The ball never moves. */
+  orbit?: boolean;
+  /** No portrait of the scorer after an ordinary goal: straight to the next kick. */
+  quick?: boolean;
   /** Seconds to shoot before a defender arrives. */
   timeLimit?: number;
   /** Shirt of the defender who runs in while the clock ticks. With a cast, one of its guards does it. */
   presser?: Kit;
   /** The keeper comes off the line, in m/s. */
   rush?: number;
+  /** Metres off the line where the keeper waits. */
+  keeperOut?: number;
   fans?: readonly string[];
   /** Previous sides chosen by the player: a smart keeper studies them. */
   history?: number[];
@@ -91,6 +98,8 @@ export interface ShotResult {
   corner: boolean;
   /** Points of the rings it went through. */
   ring: number;
+  /** It went through the ring of the star. */
+  star: boolean;
   wood: boolean;
   /** -1..1, positive bends to the left. */
   curl: number;
@@ -98,6 +107,22 @@ export interface ShotResult {
   power: number;
   strike: Strike;
   kmh: number;
+  /** What made it an excellent goal, if anything did. */
+  feats: FeatId[];
+  /** What was missing, when it did not go in. */
+  miss: Miss | null;
+}
+
+/** What the mode has to say about a kick, right after it is decided. */
+export interface Echo {
+  coins?: number;
+  /** The streak was already burning, or this one lit it. */
+  fire?: boolean;
+  ignited?: boolean;
+  /** After a miss: a big button to go again at once, or straight to whatever comes next. */
+  next?: 'retry' | 'end';
+  /** Small print under the button. */
+  note?: string;
 }
 
 class RingTarget {
@@ -107,8 +132,8 @@ class RingTarget {
   private pop = 0;
   constructor(readonly spec: RingSpec) {
     this.mesh = new Mesh(
-      new TorusGeometry(spec.r, 0.05, 12, 48),
-      new MeshStandardMaterial({ color: '#ffc928', emissive: '#ff9d00', emissiveIntensity: 0.5, roughness: 0.3 }),
+      new TorusGeometry(spec.r, spec.star ? 0.045 : 0.05, 12, 48),
+      new MeshStandardMaterial({ color: spec.star ? '#7fe3ff' : '#ffc928', emissive: spec.star ? '#1aa7e0' : '#ff9d00', emissiveIntensity: 0.5, roughness: 0.3 }),
     );
     this.mesh.castShadow = true;
     this.place();
@@ -139,8 +164,11 @@ class RingTarget {
 const HEADER_HOLD = 0.06;
 /** Run-up from the last step to the ball. */
 const RUN = 0.3;
-/** Share of the way to the goal that the dotted line shows. */
-const PREVIEW = 0.3;
+/** How far around the ball the player can walk, to each side. */
+export const MAX_ORBIT = (25 * Math.PI) / 180;
+/** Half the shoulders of a player in the wall. */
+const SHOULDER = 0.3;
+const WALL_STEP = 0.62;
 /** Nobody blocks a shot from closer than this. */
 const BLOCK_DIST = 4.4;
 
@@ -168,9 +196,23 @@ export class ShootPlay implements Scenelet {
   private readonly rings: RingTarget[];
   private readonly stats: ShotStats;
   private phase: Phase = 'idle';
-  private spot: V3;
-  private shift = 0;
-  private shiftDir: -1 | 0 | 1 = 0;
+  private readonly spot: V3;
+  /** Radians the player has turned around the ball. It stays from one kick to the next. */
+  private orbit = 0;
+  private orbitTo = 0;
+  /** How opaque the kicker is. */
+  private solid = 1;
+  /** The next attempt starts at once: the camera hurries back. */
+  private hurry = false;
+  /** Line of the wall: where its middle is, where it looks and how far it reaches. */
+  private wallLine: { x: number; z: number; ux: number; uz: number; half: number } | null = null;
+  private wallPass: { outside: number; side: number } | null = null;
+  /** What the ball was lacking when it met the wall. */
+  private wallHit: { height: number; needed: number } | null = null;
+  private finger = false;
+  /** Where the clean flight was going. */
+  private aimed: { x: number; y: number } | null = null;
+  private golden = false;
   private limit = 0;
   private runT = 0;
   private runFrom = { x: 0, z: 0 };
@@ -181,6 +223,7 @@ export class ShootPlay implements Scenelet {
   private touched = { keeper: false, wall: false, wood: false as false | 'post' | 'bar' };
   private crossing: { x: number; y: number } | null = null;
   private ringPoints = 0;
+  private starHit = false;
   private goalAt: V3 | null = null;
   private brain = { decided: false, corrected: false, at: 0, ex: 0, ey: 0 };
   private drama = false;
@@ -193,7 +236,8 @@ export class ShootPlay implements Scenelet {
   private readonly handR = new Vector3();
   /** Called as soon as the result is known, before the celebration. */
   onStep: ((step: 'aim' | 'strike') => void) | null = null;
-  onOutcome: ((r: ShotResult) => void) | null = null;
+  onOutcome: ((r: ShotResult) => Echo | void) | null = null;
+  private echo: Echo = {};
 
   constructor(
     private readonly stage: Stage,
@@ -265,8 +309,9 @@ export class ShootPlay implements Scenelet {
     const uz = -z / len;
     const cx = x + ux * dist + (w.offset ?? 0);
     const cz = z + uz * dist;
-    const step = 0.62;
+    const step = WALL_STEP;
     const hole = w.gap ?? 0;
+    this.wallLine = { x: cx, z: cz, ux, uz, half: ((w.count - 1) * step + hole) / 2 + SHOULDER };
     const used = new Set<number>([1]);
     const number = (): number => {
       let n = 2;
@@ -298,6 +343,11 @@ export class ShootPlay implements Scenelet {
       toy.play('lying').snap();
       this.lying = toy;
     }
+  }
+
+  /** The next attempt starts at once. */
+  rush(): void {
+    this.hurry = true;
   }
 
   setVisible(on: boolean): void {
@@ -342,7 +392,7 @@ export class ShootPlay implements Scenelet {
     try {
       const o = await Promise.race([outcome, guard.promise]);
       const result = this.describe(o);
-      this.onOutcome?.(result);
+      this.echo = this.onOutcome?.(result) ?? {};
       await this.epilogue(result);
       return result;
     } finally {
@@ -357,7 +407,9 @@ export class ShootPlay implements Scenelet {
   private reset(): void {
     this.stage.resetTime();
     this.stage.calm();
-    this.shift = 0;
+    this.echo = {};
+    this.wallPass = this.wallHit = this.aimed = null;
+    this.finger = this.golden = false;
     this.shot = null;
     this.header = null;
     this.flight = 0;
@@ -365,6 +417,7 @@ export class ShootPlay implements Scenelet {
     this.touched = { keeper: false, wall: false, wood: false };
     this.crossing = null;
     this.ringPoints = 0;
+    this.starHit = false;
     this.goalAt = null;
     this.drama = false;
     this.settled = false;
@@ -384,7 +437,7 @@ export class ShootPlay implements Scenelet {
     this.limit = setup.timeLimit ?? 0;
 
     if (this.live) this.body.adopt(this.keeperHome(), 0.7);
-    else this.body.reset(this.keeperHome(), setup.penalty ? 0.3 : 0.7);
+    else this.body.reset(this.keeperHome(), setup.keeperOut ?? (setup.penalty ? 0.3 : 0.7));
     this.kicker.mood = 'smile';
     this.kicker.brow = 0.6;
     this.kicker.gaze.x = 0;
@@ -413,41 +466,43 @@ export class ShootPlay implements Scenelet {
         stage.engine,
         () => this.spot,
         () => this.lean,
+        () => this.orbit,
       ),
-      this.live ? 0.95 : 0.75,
+      this.live ? 0.95 : this.hurry ? 0.24 : 0.7,
     );
+    this.hurry = false;
     stage.hud.wind(setup.wind ?? null);
     stage.control.begin({
       origin: () => this.spot,
-      base: () => yawOf(-this.spot.x, -this.spot.z),
-      maxAz: () => {
+      base: () => this.base(),
+      maxAz: (side) => {
         const d = Math.hypot(this.spot.x, this.spot.z);
         // The goal looks narrower from the side.
-        return Math.atan2(HALF_W * (this.spot.z / d) + 3.9, d);
+        const wide = Math.atan2(HALF_W * (this.spot.z / d) + 3.9, d);
+        // Turned to one side, there is more room to aim to the other.
+        return Math.max(0.16, wide - Math.sign(side) * this.orbit);
       },
-      reach: () => Math.hypot(this.spot.x, this.spot.z),
-      preview: () => Math.max(3.2, Math.hypot(this.spot.x, this.spot.z) * PREVIEW) * this.stats.precision,
       stats: this.stats,
+      eye: !setup.lesson,
+      turn: setup.orbit
+        ? (by): void => {
+            this.orbitTo = clamp(this.orbitTo + by, -MAX_ORBIT, MAX_ORBIT);
+          }
+        : undefined,
       onStep: (step) => {
         this.onStep?.(step);
         this.leanTo = step === 'strike' ? 1 : 0;
-        this.setNudge(step === 'aim');
+        // The aim has been taken from here: the view stays still.
+        if (step === 'strike') this.orbitTo = this.orbit;
         if (this.phase === 'aim') this.kicker.play(step === 'strike' ? 'ready' : 'focus', { stiffness: 12 });
       },
       onKick: (aim, strike) => this.shoot(aim, strike),
     });
   }
 
-  private setNudge(on: boolean): void {
-    if (!this.setup.adjust) return;
-    this.shiftDir = 0;
-    this.stage.hud.adjust(
-      on
-        ? (d): void => {
-            this.shiftDir = d;
-          }
-        : null,
-    );
+  /** Yaw of a centred aim: towards the goal, plus the steps taken around the ball. */
+  private base(): number {
+    return yawOf(-this.spot.x, -this.spot.z) + this.orbit;
   }
 
   private keeperHome(): number {
@@ -461,7 +516,6 @@ export class ShootPlay implements Scenelet {
 
   private placeBall(): void {
     const { stage, setup } = this;
-    this.spot.x = setup.x + this.shift;
     stage.resetBall(this.spot.x, this.spot.z);
     stage.ball.wind.x = setup.wind?.x ?? 0;
     stage.ball.wind.z = setup.wind?.z ?? 0;
@@ -470,7 +524,7 @@ export class ShootPlay implements Scenelet {
 
   private placeKicker(): void {
     const { x, z } = this.spot;
-    const yaw = Math.atan2(-x, -z);
+    const yaw = Math.atan2(-x, -z) - this.orbit;
     const { portrait } = this.stage.engine;
     const side = portrait ? 0.92 : 1.25;
     const back = portrait ? 0.8 : 1.25;
@@ -479,6 +533,29 @@ export class ShootPlay implements Scenelet {
     const kz = z - Math.sin(yaw) * side - Math.cos(yaw) * back;
     this.stance = { x: kx, z: kz, yaw: yaw - 0.35 };
     if (!this.live) this.kicker.place(kx, kz, yaw - 0.35);
+  }
+
+  /** Turned around the ball, the kicker can end up in front of the goal or the wall: then we see through. */
+  private clearView(real: number): void {
+    const { stage, kicker, wallLine } = this;
+    let covers = false;
+    if (this.phase === 'aim' && this.setup.orbit) {
+      const { camera, height } = stage.engine;
+      const { x, z } = kicker.group.position;
+      const head = stage.toScreen(x, 1.95, z);
+      const depth = Math.hypot(camera.position.x - x, camera.position.z - z);
+      const half = (0.42 * height) / (2 * Math.tan((camera.fov * Math.PI) / 360) * depth);
+      const hides = (cx: number, cz: number, ux: number, uz: number, reach: number): boolean => {
+        const a = stage.toScreen(cx - ux * reach, 0.7, cz - uz * reach);
+        const b = stage.toScreen(cx + ux * reach, 0.7, cz + uz * reach);
+        return head.y < Math.max(a.y, b.y) && head.x + half > Math.min(a.x, b.x) && head.x - half < Math.max(a.x, b.x);
+      };
+      covers = hides(0, 0, 1, 0, POST_X) || (!!wallLine && hides(wallLine.x, wallLine.z, -wallLine.uz, wallLine.ux, wallLine.half));
+    }
+    const to = covers ? 0.3 : 1;
+    if (Math.abs(this.solid - to) < 0.005) this.solid = to;
+    else this.solid = damp(this.solid, to, 11, real);
+    kicker.fade(this.solid);
   }
 
   /** After a pass the kicker walks to the ball instead of appearing next to it. */
@@ -517,14 +594,13 @@ export class ShootPlay implements Scenelet {
   private stopInput(): void {
     this.stage.control.stop();
     this.stage.input.use(null);
-    this.setNudge(false);
   }
 
   // Kick and flight -----------------------------------------------------------
 
   private shoot(aim: Aim, strike: Strike): void {
     if (this.phase !== 'aim') return;
-    this.shot = launchKick(aim, strike, yawOf(-this.spot.x, -this.spot.z), this.stats);
+    this.shot = launchKick(aim, strike, this.base(), this.stats);
     this.phase = 'run';
     this.runT = 0;
     this.leanTo = 0;
@@ -567,8 +643,8 @@ export class ShootPlay implements Scenelet {
     ball.launch(v, w);
     audio.kick(power);
     if (!auto) fx.particles.turf(this.spot, ball.v, 14);
-    const spicy = Math.abs(shot?.strike.x ?? 0) > 0.4;
-    fx.trail.start(clamp(0.35 + power * 0.6 + (spicy ? 0.25 : 0)), spicy ? '#ffe98a' : '#ffffff');
+    if (stage.fire && !auto) fx.trail.start(1.6, '#ff7a1f', 0.2);
+    else fx.trail.start(clamp(0.35 + power * 0.6));
     director.shake(power * 0.2);
     // A header keeps the view it was aimed with.
     if (!auto) director.set(followShot(stage.engine, stage.ballAt, copy3(v3(), this.spot)), 0.45);
@@ -578,10 +654,12 @@ export class ShootPlay implements Scenelet {
 
     // The director peeks at the clean flight to know if this one is special.
     const end = flyTo(0, ball.p, ball.v, ball.w, ball.wind);
+    if (end.hit) this.aimed = { x: end.x, y: Math.max(BALL_R, end.y) };
     const ax = Math.abs(end.x);
     const corner = ax > 2.35 && ax < POST_X + 0.25 && end.y > 1.55 && end.y < BAR_Y + 0.25;
     const frame = (Math.abs(ax - POST_X) < 0.24 && end.y > 0 && end.y < BAR_Y) || (Math.abs(end.y - BAR_Y) < 0.24 && ax < POST_X);
     this.drama = end.hit && (corner || frame);
+    this.golden = end.hit && isCorner(end) && ax < HALF_W && end.y < BAR_Y - 0.08;
     this.dramaAt = { x: clamp(end.x, -POST_X, POST_X), y: clamp(end.y, 0.4, BAR_Y) };
 
     const jump = this.setup.wall?.jump ?? 0;
@@ -600,7 +678,8 @@ export class ShootPlay implements Scenelet {
         for (const r of this.rings) {
           if (r.hit || !r.contains(e.p)) continue;
           r.celebrate();
-          this.ringPoints += r.spec.points;
+          if (r.spec.star) this.starHit = true;
+          else this.ringPoints += r.spec.points;
           this.stage.audio.ring();
           this.stage.fx.particles.sparks(r.mesh.position, 34, ['#ffd02e', '#ff8a00', '#ffffff']);
         }
@@ -620,6 +699,8 @@ export class ShootPlay implements Scenelet {
         if (e.capsule.owner === 1) this.onSave(e.capsule.tag === 'hand', e.speed);
         else if (e.capsule.owner >= 10) {
           if (!this.touched.wall && !this.lying?.capsules.includes(e.capsule)) {
+            const toy = this.wall.find((t) => t.capsules.includes(e.capsule));
+            if (toy) this.wallHit = { height: this.stage.ball.p.y, needed: Math.max(...toy.capsules.map((c) => Math.max(c.a.y, c.b.y) + c.r)) + BALL_R };
             const at = (this.wall[0] ?? this.guards.find((g) => g.toy.capsules.includes(e.capsule))?.toy)?.group.position;
             if (at && this.stage.ball.v.z > -6) this.stage.director.set(watchShot(this.stage.engine.camera.position, { x: e.p.x * 0.6 + at.x * 0.4, y: 0, z: at.z }), 0.5);
           }
@@ -646,6 +727,7 @@ export class ShootPlay implements Scenelet {
       return;
     }
     const stretch = body.extension;
+    if (first && stretch > 0.6) this.finger = true;
     if (first && stretch < 0.75 && speed < 24 && Math.random() < this.skill.hold) {
       ball.active = false;
       body.hold();
@@ -667,6 +749,7 @@ export class ShootPlay implements Scenelet {
 
   private settle(o: Outcome): void {
     if (this.settled) return;
+    this.stage.fx.eye.hide();
     this.settled = true;
     this.phase = 'after';
     this.finish?.(o);
@@ -723,13 +806,9 @@ export class ShootPlay implements Scenelet {
     const { stage, setup } = this;
     this.lean = damp(this.lean, this.leanTo, 7, real);
     if (this.phase === 'aim') {
-      const dir = this.shiftDir || stage.keys.axis('stepLeft', 'stepRight');
-      if (dir && setup.adjust && !stage.control.busy) {
-        const next = clamp(this.shift + dir * 1.9 * real, -setup.adjust, setup.adjust);
-        if (next !== this.shift) {
-          this.shift = next;
-          this.placeBall();
-        }
+      if (Math.abs(this.orbitTo - this.orbit) > 1e-4) {
+        this.orbit = damp(this.orbit, this.orbitTo, 14, real);
+        this.placeKicker();
       }
       if (setup.timeLimit) this.updateClock(dt, real);
       if (this.live) this.walkToStance(dt);
@@ -738,6 +817,8 @@ export class ShootPlay implements Scenelet {
       if (setup.rush) this.body.homeZ = Math.min(this.spot.z - 4.6, this.body.homeZ + setup.rush * dt);
       this.kicker.gaze.y = -0.3;
     }
+
+    this.clearView(real);
 
     if (this.phase === 'run') this.updateRun(dt);
     if (this.phase === 'flight' || this.phase === 'after') {
@@ -808,7 +889,7 @@ export class ShootPlay implements Scenelet {
     }
     const k = clamp(this.runT / RUN);
     const { x, z } = this.spot;
-    const yaw = Math.atan2(-x, -z) + (this.shot?.aim.az ?? 0) * -0.5;
+    const yaw = Math.atan2(-x, -z) - this.orbit - (this.shot?.aim.az ?? 0) * 0.5;
     const px = x + Math.cos(yaw) * 0.27 - Math.sin(yaw) * 0.16;
     const pz = z - Math.sin(yaw) * 0.27 - Math.cos(yaw) * 0.16;
     const g = this.kicker.group;
@@ -843,6 +924,12 @@ export class ShootPlay implements Scenelet {
     const { stage } = this;
     const { ball } = stage;
     if (this.sinceTouch >= 0) this.sinceTouch += dt;
+    if (stage.fire && !this.header && this.sinceTouch < 0) stage.fx.particles.flame(ball.p, dt > 0.004 ? 3 : 1);
+    this.watchWall();
+    if (this.golden && ball.p.z < 9 && this.sinceTouch < 0) {
+      this.golden = false;
+      if (!stage.fire) stage.fx.trail.tint(1.7, '#ffc21f', 0.18);
+    }
     if (this.drama && ball.p.z < 5.2) {
       this.drama = false;
       stage.slow(0.26, 0.85);
@@ -858,28 +945,56 @@ export class ShootPlay implements Scenelet {
     else this.settle('afuera');
   }
 
+  /** Notes on which side of the wall the ball went by. */
+  private watchWall(): void {
+    const w = this.wallLine;
+    if (!w || this.wallPass || this.touched.wall) return;
+    const { p } = this.stage.ball;
+    const dx = p.x - w.x;
+    const dz = p.z - w.z;
+    if (dx * w.ux + dz * w.uz < 0) return;
+    const aside = dx * -w.uz + dz * w.ux;
+    this.wallPass = { outside: Math.abs(aside) - w.half, side: Math.sign(aside) || 1 };
+  }
+
   // Result ----------------------------------------------------------------------
 
   private describe(outcome: Outcome): ShotResult {
     const at = this.goalAt ? { x: this.goalAt.x, y: this.goalAt.y } : this.crossing;
     const strike = this.shot?.strike ?? { x: 0, y: 0 };
+    const power = this.shot?.aim.power ?? 0;
+    const goal = outcome === 'gol';
+    // Where a straight ball would have gone in, to see how much this one bent.
+    const straight = this.spot.x + Math.tan(this.shot?.yaw ?? 0) * this.spot.z;
+    const wall: WallPass | null = this.wallPass && at ? { ...this.wallPass, bend: at.x - straight } : null;
     return {
       outcome,
       at,
-      corner: outcome === 'gol' && !!at && Math.abs(at.x) > 2.4 && at.y > 1.55,
-      ring: outcome === 'gol' ? this.ringPoints : 0,
+      corner: goal && isCorner(at),
+      ring: goal ? this.ringPoints : 0,
+      star: goal && this.starHit,
       wood: !!this.touched.wood,
       curl: strike.x,
-      power: this.shot?.aim.power ?? 0,
+      power,
       strike,
       kmh: Math.round((this.shot?.speed ?? this.header?.speed ?? 0) * 3.6),
+      feats: goal ? goalFeats({ at, wood: !!this.touched.wood, penalty: !!this.setup.penalty, power, strike, wall }) : [],
+      miss: goal || outcome === 'tiempo' ? null : this.missOf(outcome, power, strike),
     };
+  }
+
+  private missOf(o: Outcome, power: number, strike: Strike): Miss {
+    const kind: MissFacts['kind'] = o === 'palo' ? (this.touched.wood === 'bar' ? 'travesano' : 'palo') : o === 'atajada' || o === 'barrera' ? o : 'afuera';
+    const at = kind === 'afuera' ? this.crossing : this.aimed;
+    const m = readMiss({ kind, at, finger: this.finger, height: this.wallHit?.height, needed: this.wallHit?.needed, power, strike, lying: !!this.lying });
+    if (this.guards.length && o === 'barrera') return { title: call('block'), note: this.header ? '' : 'Buscá el hueco entre los defensores', near: false };
+    return this.header ? { ...m, note: this.header.note ?? m.note } : m;
   }
 
   /** The line that fits the goal: where it went in, then how it was hit. */
   private goalCall(r: ShotResult): string {
+    if (r.feats.length) return featCall(r.feats);
     if (this.header) return call('header');
-    if (r.corner) return call('corner');
     if (Math.abs(r.curl) > 0.5) return call('curl');
     if (r.strike.y < -0.6 && r.power < 0.58) return call('chip');
     if (r.at && r.at.y < 0.6 && Math.abs(r.at.x) > 2.5) return call('low');
@@ -887,47 +1002,43 @@ export class ShootPlay implements Scenelet {
   }
 
   private async epilogue(r: ShotResult): Promise<void> {
-    const { stage, kicker, keeper } = this;
+    const { stage, kicker, keeper, echo, setup } = this;
     const { hud, audio } = stage;
     stage.fx.trail.stop();
     if (r.outcome === 'gol') {
-      const special = r.corner || Math.abs(r.curl) > 0.55;
-      hud.toast(this.goalCall(r), 'goal', r.wood ? 'Palo y adentro' : `${r.kmh} km/h`, 2);
-      stage.celebrateGoal(special ? 1 : 0.75, this.setup.fans ?? [this.setup.shooter.kit.base, this.setup.shooter.kit.second]);
+      const special = r.feats.length > 0;
+      const mult = multOf(r.feats);
+      hud.cheer({ title: this.goalCall(r), tone: 'goal', sub: `${r.kmh} km/h`, feats: r.feats, coins: echo.coins ?? 0, fire: !!echo.fire && !echo.ignited, seconds: special ? 2.6 : 1.7 });
+      if (special) audio.special(mult);
+      stage.celebrateGoal(special ? 1 : 0.7, setup.fans ?? [setup.shooter.kit.base, setup.shooter.kit.second]);
+      if (special) stage.fx.particles.sparks({ x: clamp(r.at?.x ?? 0, -3.4, 3.4), y: clamp(r.at?.y ?? 1, 0.4, 2.3), z: 0.2 }, 40, ['#ffd02e', '#ffe98a', '#ffffff']);
+      if (echo.ignited) hud.ignite();
       kicker.mood = 'open';
       keeper.mood = 'sad';
       kicker.play('jumpFist');
-      await stage.waitOrTap(special ? 1.5 : 1.15);
+      await stage.waitOrTap(special ? 1.6 : setup.quick ? 1.05 : 1.1, 0.35);
+      if (setup.quick && !special) return;
       const clip: ClipName = pick(CELEBRATIONS);
       kicker.play(clip);
       kicker.group.rotation.y = 0;
       stage.resetTime();
-      stage.closeUp(kicker, 0, 0.75);
-      await stage.waitOrTap(1.9, 0.35);
+      stage.closeUp(kicker, 0, 0.7);
+      await stage.waitOrTap(setup.quick ? 1.2 : 1.6, 0.25);
       return;
     }
     kicker.mood = 'sad';
-    const { outcome } = r;
-    if (outcome === 'atajada') hud.toast(call('save'), 'save', this.header?.note);
-    else if (outcome === 'palo') hud.toast(this.touched.wood === 'bar' ? call('bar') : call('wood'), 'miss');
-    else if (outcome === 'barrera') hud.toast(call(this.guards.length ? 'block' : 'wall'), 'miss', this.wallNote(r));
-    else if (outcome === 'tiempo') hud.toast(call('late'), 'miss', 'Pateá antes de que se cierre el aro rojo');
-    else {
-      const over = (r.at?.y ?? 0) > BAR_Y;
-      hud.toast(call(over ? 'over' : 'wide'), 'miss', this.header?.note ?? (over ? 'Menos fuerza, o pegale más cerca del medio' : ''));
-    }
+    const { outcome, miss } = r;
+    if (outcome === 'tiempo') hud.toast(call('late'), 'miss', 'Pateá antes de que se cierre el aro rojo');
+    else if (miss) hud.toast(miss.title, outcome === 'atajada' ? 'save' : 'miss', miss.note, 2.2);
     audio.gasp();
     kicker.play(Math.random() < 0.6 ? 'headHold' : 'slump');
     if (outcome === 'atajada') keeper.mood = 'smile';
     for (const t of this.wall) t.mood = 'smile';
-    await stage.waitOrTap(1.7, 0.6);
-  }
-
-  private wallNote(r: ShotResult): string {
-    if (this.guards.length) return this.header ? '' : 'Buscá el hueco entre los defensores';
-    if (this.lying && r.strike.y > 0.2) return 'Hay uno acostado: por abajo no pasa';
-    if (r.strike.y > -0.42) return 'Pegale más abajo para levantarla';
-    return r.power < 0.42 ? 'Le faltó fuerza para pasarla' : 'Un poco más abajo, o rodeala con rosca';
+    if (echo.next === 'retry') {
+      await stage.again({ label: 'Reintentar', note: echo.note, anywhere: true });
+      hud.hushAll();
+      this.hurry = true;
+    } else await stage.waitOrTap(echo.next === 'end' ? 0.6 : 1.35, 0.35);
   }
 
   dispose(): void {

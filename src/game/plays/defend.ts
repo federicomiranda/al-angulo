@@ -4,17 +4,19 @@ import { KICKS, KICK_CONTACT } from '../../actors/pose';
 import { Toy, randomLook, type Look } from '../../actors/toy';
 import { cornerShot, keeperShot, portraitShot } from '../../camera/director';
 import { isTouch } from '../../core/engine';
-import { clamp, copy3, gauss, lerp, pick, range, smooth, v3 } from '../../core/math';
+import { clamp, copy3, damp, gauss, lerp, pick, range, smooth, v3 } from '../../core/math';
 import { spinVector, type KickStyle } from '../../input/kick';
 import { zoneOfKey } from '../../input/keys';
 import type { SwipePoint } from '../../input/pointer';
 import type { BallEvent } from '../../physics/ball';
 import { BALL_R, BAR_Y, HALF_W, PENALTY_DIST } from '../../physics/constants';
 import { flyTo, solveAim } from '../../physics/solver';
-import { call } from '../../ui/strings';
+import { call, featCall } from '../../ui/strings';
 import type { ZoneId } from '../../ui/hud';
 import type { Kit } from '../data/teams';
+import { saveFeats, type FeatId } from '../feats';
 import type { SaveData } from '../save';
+import type { Echo } from './shoot';
 import type { Scenelet, Stage } from '../stage';
 
 export interface DefendSetup {
@@ -25,6 +27,8 @@ export interface DefendSetup {
   fans?: readonly string[];
   /** Six panels or free taps. Asked on every touch: it can change from the pause menu. */
   mode: () => SaveData['keeper'];
+  /** How far and fast the player dives. 1 without training. */
+  reach?: number;
   /** Where the kicker is sent to shoot, for the lesson. */
   script?: { x: number; y: number };
   /** Points out where that shot is going. */
@@ -35,6 +39,7 @@ export interface DefendResult {
   outcome: 'gol' | 'atajada' | 'palo' | 'afuera';
   zone: ZoneId | null;
   target: ZoneId;
+  feats: FeatId[];
 }
 
 /** Zones as the player sees them from behind the net: row 0 is the top. */
@@ -76,6 +81,8 @@ const DIVE_SPEED = 6.4;
 const REFLEX = 9.6;
 /** Diving this long before the kick is committing: a good kicker will see it. */
 const WAY_EARLY = -0.8;
+/** How much of the player's own keeper is seen while the kicker is still to be read. */
+const GHOST = 0.42;
 /** While a finger is this fresh, a swipe still redirects the dive. */
 const REDIRECT = 0.17;
 
@@ -145,7 +152,11 @@ export class DefendPlay implements Scenelet {
   private hinted: SaveData['keeper'] | null = null;
   private readonly handL = new Vector3();
   private readonly handR = new Vector3();
-  onOutcome: ((r: DefendResult) => void) | null = null;
+  onOutcome: ((r: DefendResult) => Echo | void) | null = null;
+  private echo: Echo = {};
+  private readonly reach: number;
+  /** Opacity of the keeper: see-through until the dive. */
+  private veil = 1;
 
   constructor(
     private readonly stage: Stage,
@@ -154,6 +165,7 @@ export class DefendPlay implements Scenelet {
     this.kicker = stage.addToy(new Toy(setup.shooter, 0));
     this.keeper = stage.addToy(new Toy(randomLook(setup.keeperKit, 1, { gloves: '#ffffff', hero: true }), 1));
     this.body = new KeeperBody(this.keeper);
+    this.reach = this.body.span = setup.reach ?? 1;
   }
 
   setVisible(on: boolean): void {
@@ -180,8 +192,9 @@ export class DefendPlay implements Scenelet {
       await stage.wait(range(0.35, 0.95));
       this.startRun();
       const o = await Promise.race([outcome, guard.promise]);
-      const result: DefendResult = { outcome: o, zone: this.zone, target: zoneOf(this.aim.x, this.aim.y) };
-      this.onOutcome?.(result);
+      const feats = o === 'atajada' ? saveFeats({ hands: this.finger, stretch: this.stretch, target: this.aim }) : [];
+      const result: DefendResult = { outcome: o, zone: this.zone, target: zoneOf(this.aim.x, this.aim.y), feats };
+      this.echo = this.onOutcome?.(result) ?? {};
       await this.epilogue(result);
       return result;
     } finally {
@@ -211,6 +224,8 @@ export class DefendPlay implements Scenelet {
     this.zone = null;
     this.faked = false;
     this.finger = false;
+    this.stretch = 0;
+    this.echo = {};
     this.body.held = false;
     this.body.reset(0, 0.3);
     const { kicker } = this;
@@ -250,8 +265,9 @@ export class DefendPlay implements Scenelet {
     hud.hint(hint);
     this.hinted = hint === keepHint(this.setup.mode()) ? this.setup.mode() : null;
     const w = Math.round(engine.portrait ? Math.min(250, engine.width * 0.58, engine.height * 0.27) : clamp(engine.width * 0.15, 120, 190));
-    const hgt = Math.round(w * (engine.portrait ? 0.92 : 0.86));
-    engine.pip = { x: engine.portrait ? Math.round((engine.width - w) / 2) : engine.width - w - 88, y: engine.portrait ? 116 : 16, w, h: hgt };
+    // Lying down it has to fit over the crossbar.
+    const hgt = Math.round(engine.portrait ? w * 0.92 : Math.min(w * 0.86, engine.height * 0.27 - 18));
+    engine.pip = { x: engine.portrait ? Math.round((engine.width - w) / 2) : engine.width - w - 88, y: engine.portrait ? 116 : 14, w, h: hgt };
     hud.pip(engine.pip);
     this.framePip();
     stage.input.use({
@@ -280,6 +296,8 @@ export class DefendPlay implements Scenelet {
     const { stage } = this;
     stage.engine.pip = null;
     stage.hud.pip(null);
+    this.veil = 1;
+    this.keeper.fade(1);
     stage.stadium.behindGoal.visible = true;
     stage.goal.setNetOpacity(0.92);
   }
@@ -356,7 +374,7 @@ export class DefendPlay implements Scenelet {
       this.body.dive(plan.x, plan.y, this.reflex(plan), 0);
       this.body.pace(plan.t);
     } else {
-      this.body.dive(c.x, c.y, DIVE_SPEED, 0);
+      this.body.dive(c.x, c.y, DIVE_SPEED * this.reach, 0);
       // Leaving a touch early still meets the ball: the legs hang in the air.
       if (this.diveAt > -0.45) this.body.pace(-this.diveAt + 0.42);
     }
@@ -374,9 +392,9 @@ export class DefendPlay implements Scenelet {
 
   /** Hips fast enough to arrive with the ball, up to what a body can do. */
   private reflex(plan: { x: number; t: number }): number {
-    if (plan.t <= 0) return DIVE_SPEED;
+    if (plan.t <= 0) return DIVE_SPEED * this.reach;
     const hips = Math.max(0, Math.abs(plan.x - this.keeper.group.position.x) - 0.95);
-    return clamp(hips / Math.max(0.08, plan.t), DIVE_SPEED, REFLEX);
+    return clamp(hips / Math.max(0.08, plan.t), DIVE_SPEED * this.reach, REFLEX * this.reach);
   }
 
   /**
@@ -389,7 +407,7 @@ export class DefendPlay implements Scenelet {
     const end = flyTo(this.body.z + 0.1, ball.p, ball.v, ball.w, ball.wind);
     if (!end.hit) return { ...c, t: 0 };
     const miss = Math.hypot(end.x - c.x, end.y - c.y);
-    const near = this.free ? clamp(1 - (miss - 0.4) / 0.45) : zoneOf(end.x, end.y) === this.zone ? 1 : clamp(1 - (miss - 0.75) / 0.55);
+    const near = this.free ? clamp(1 - (miss - 0.4 * this.reach) / 0.45) : zoneOf(end.x, end.y) === this.zone ? 1 : clamp(1 - (miss - 0.75 * this.reach) / 0.55);
     return { x: lerp(c.x, end.x, near * 0.94), y: lerp(c.y, clamp(end.y, 0.2, 2.45), near * 0.94), t: end.t };
   }
 
@@ -450,6 +468,7 @@ export class DefendPlay implements Scenelet {
       stage.director.shake(0.35);
       if (first && body.extension > 0.6) {
         this.finger = true;
+        this.stretch = body.extension;
         stage.hud.panels(null);
         stage.hud.diveSpot(null);
         this.openNet();
@@ -458,6 +477,7 @@ export class DefendPlay implements Scenelet {
     }
   }
   private finger = false;
+  private stretch = 0;
 
   private settle(o: DefendResult['outcome']): void {
     if (this.settled) return;
@@ -469,6 +489,11 @@ export class DefendPlay implements Scenelet {
   update(dt: number): void {
     const { stage, body } = this;
     this.t += dt;
+    if (stage.engine.pip) {
+      // Out of the way of the ball until the dive, then all there.
+      this.veil = damp(this.veil, this.zone === null ? GHOST : 0.9, 9, dt);
+      this.keeper.fade(this.veil);
+    }
     if (this.phase === 'wait') this.drawPanels();
     if (this.phase === 'run') this.updateRun();
     if (this.phase === 'flight' || this.phase === 'after') this.flight += dt;
@@ -577,17 +602,23 @@ export class DefendPlay implements Scenelet {
       kicker.mood = 'open';
       kicker.play('jumpFist');
       keeper.mood = 'sad';
-      await stage.waitOrTap(1.6, 0.6);
+      await stage.waitOrTap(1.35, 0.45);
       return;
     }
+    const { echo } = this;
     const saved = r.outcome === 'atajada';
-    hud.toast(saved ? (this.finger ? call('myFinger') : call('mySave')) : call(r.outcome === 'palo' ? 'rivalWood' : 'rivalMiss'), 'goal');
+    const special = r.feats.length > 0;
+    if (saved) {
+      hud.cheer({ title: special ? featCall(r.feats) : this.finger ? call('myFinger') : call('mySave'), tone: 'save', sub: '', feats: r.feats, coins: echo.coins ?? 0, fire: !!echo.fire && !echo.ignited, seconds: special ? 2.5 : 1.7 });
+      if (special) audio.special(2);
+      if (echo.ignited) hud.ignite();
+    } else hud.toast(call(r.outcome === 'palo' ? 'rivalWood' : 'rivalMiss'), 'goal');
     this.finger = false;
-    stage.celebrateGoal(saved ? 0.9 : 0.6, this.setup.fans ?? []);
+    stage.celebrateGoal(special ? 1 : saved ? 0.85 : 0.6, this.setup.fans ?? []);
     kicker.mood = 'sad';
     kicker.play('headHold');
     keeper.mood = 'open';
-    await stage.waitOrTap(1.25, 0.5);
+    await stage.waitOrTap(special ? 1.5 : 1.1, 0.35);
     if (!saved) return;
     stage.resetTime();
     this.openNet();
@@ -597,7 +628,7 @@ export class DefendPlay implements Scenelet {
       keeper.play('jumpFist');
     }
     stage.closeUp(keeper, 0, 0.6);
-    await stage.waitOrTap(1.5, 0.35);
+    await stage.waitOrTap(1.35, 0.25);
   }
 
   private missNote(r: DefendResult): string {

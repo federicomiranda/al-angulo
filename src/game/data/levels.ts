@@ -14,9 +14,6 @@ export type GoalType =
   /** Goals with plenty of curl. */
   | 'roscas';
 
-/** One goal of this kind during the level earns the extra star. */
-export type Bonus = 'angulo' | 'aro' | 'rosca' | 'suave' | 'bombazo' | 'rasante';
-
 export interface LevelSpec {
   name: string;
   tip: string;
@@ -25,7 +22,6 @@ export interface LevelSpec {
   z: number;
   kicks: number;
   goal: { type: GoalType; n: number };
-  bonus: Bonus;
   keeper: number;
   wall?: WallSpec;
   /** Metres per second. Positive x blows to the right, positive z against the kicker. */
@@ -35,7 +31,6 @@ export interface LevelSpec {
 }
 
 export const SOFT = 0.55;
-const HARD = 0.9;
 const LOW = 0.75;
 const CURLY = 0.45;
 
@@ -50,7 +45,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 17,
     kicks: 5,
     goal: { type: 'goles', n: 2 },
-    bonus: 'bombazo',
     keeper: 0.04,
     stadium: 'potrero',
   },
@@ -61,7 +55,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 17,
     kicks: 6,
     goal: { type: 'aros', n: 2 },
-    bonus: 'rasante',
     keeper: 0.05,
     rings: [ring(-2.7, 0.62, 0.6, 100), ring(2.7, 0.62, 0.6, 100)],
     stadium: 'potrero',
@@ -73,7 +66,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 18.5,
     kicks: 6,
     goal: { type: 'goles', n: 2 },
-    bonus: 'angulo',
     keeper: 0.1,
     wall: { count: 2, jump: 0 },
     stadium: 'potrero',
@@ -85,7 +77,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 17,
     kicks: 6,
     goal: { type: 'suaves', n: 2 },
-    bonus: 'angulo',
     keeper: 0.08,
     wall: { count: 3, jump: 0, distance: 6.6 },
     stadium: 'potrero',
@@ -97,7 +88,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 18,
     kicks: 6,
     goal: { type: 'goles', n: 2 },
-    bonus: 'rosca',
     keeper: 0.14,
     wall: { count: 3, jump: 0 },
     stadium: 'potrero',
@@ -109,7 +99,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 19,
     kicks: 6,
     goal: { type: 'puntos', n: 350 },
-    bonus: 'aro',
     keeper: 0.12,
     wall: { count: 2, jump: 0 },
     rings: [ring(-2.75, 1.78, 0.56, 100), ring(2.75, 1.78, 0.56, 100)],
@@ -124,7 +113,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 20.5,
     kicks: 7,
     goal: { type: 'goles', n: 3 },
-    bonus: 'rosca',
     keeper: 0.16,
     wall: { count: 4, jump: 0.22 },
     stadium: 'sol',
@@ -136,7 +124,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 19,
     kicks: 7,
     goal: { type: 'rasantes', n: 2 },
-    bonus: 'bombazo',
     keeper: 0.14,
     wall: { count: 4, jump: 0.62 },
     stadium: 'sol',
@@ -148,7 +135,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 21,
     kicks: 7,
     goal: { type: 'goles', n: 3 },
-    bonus: 'bombazo',
     keeper: 0.2,
     wall: { count: 4, jump: 0.12, gap: 1.5 },
     stadium: 'sol',
@@ -160,7 +146,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 15.5,
     kicks: 7,
     goal: { type: 'goles', n: 2 },
-    bonus: 'rosca',
     keeper: 0.18,
     wall: { count: 2, jump: 0.12 },
     stadium: 'sol',
@@ -172,7 +157,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 16,
     kicks: 7,
     goal: { type: 'aros', n: 2 },
-    bonus: 'rosca',
     keeper: 0.13,
     wall: { count: 2, jump: 0 },
     rings: [ring(2.45, 1.5, 0.78, 100)],
@@ -185,7 +169,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 8.5,
     kicks: 8,
     goal: { type: 'goles', n: 2 },
-    bonus: 'angulo',
     keeper: 0.14,
     wall: { count: 2, jump: 0 },
     stadium: 'sol',
@@ -197,7 +180,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 20,
     kicks: 7,
     goal: { type: 'puntos', n: 300 },
-    bonus: 'aro',
     keeper: 0.13,
     wall: { count: 3, jump: 0.2 },
     rings: [ring(-2.2, 1.7, 0.6, 100, { x: 0.8, y: 0, period: 3.6 }), ring(2.5, 1.45, 0.6, 100, { x: 0, y: 0.5, period: 3 })],
@@ -210,7 +192,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 28,
     kicks: 7,
     goal: { type: 'goles', n: 2 },
-    bonus: 'bombazo',
     keeper: 0.18,
     wall: { count: 3, jump: 0.2 },
     stadium: 'sol',
@@ -222,7 +203,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 22,
     kicks: 8,
     goal: { type: 'goles', n: 2 },
-    bonus: 'rosca',
     keeper: 0.2,
     wall: { count: 5, jump: 0.3 },
     stadium: 'sol',
@@ -231,12 +211,11 @@ export const LEVELS: readonly LevelSpec[] = [
   // 16-22: el atardecer. Desde acá siempre sopla algo.
   {
     name: 'Sopla el Pampero',
-    tip: 'El viento la lleva a la derecha. Los puntitos ya lo cuentan: apuntá más a la izquierda.',
+    tip: 'El viento la lleva a la derecha. Apuntá más a la izquierda y dejá que haga el resto.',
     x: 0,
     z: 20,
     kicks: 8,
     goal: { type: 'goles', n: 3 },
-    bonus: 'rosca',
     keeper: 0.22,
     wall: { count: 3, jump: 0.2 },
     wind: { x: 6, z: 0 },
@@ -249,7 +228,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 18.5,
     kicks: 8,
     goal: { type: 'goles', n: 3 },
-    bonus: 'bombazo',
     keeper: 0.24,
     wall: { count: 3, jump: 0.18 },
     wind: { x: 0, z: 6 },
@@ -262,7 +240,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 17,
     kicks: 8,
     goal: { type: 'suaves', n: 2 },
-    bonus: 'angulo',
     keeper: 0.2,
     wall: { count: 4, jump: 0.1, distance: 6.8 },
     wind: { x: -4.5, z: 0 },
@@ -275,7 +252,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 19.5,
     kicks: 8,
     goal: { type: 'goles', n: 2 },
-    bonus: 'angulo',
     keeper: 0.24,
     wall: { count: 4, jump: 0.4, lying: true },
     wind: { x: 4, z: 0 },
@@ -288,7 +264,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 17.5,
     kicks: 8,
     goal: { type: 'puntos', n: 350 },
-    bonus: 'aro',
     keeper: 0.18,
     wall: { count: 3, jump: 0.2 },
     wind: { x: 5.5, z: 0 },
@@ -302,7 +277,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 21,
     kicks: 8,
     goal: { type: 'aros', n: 2 },
-    bonus: 'rasante',
     keeper: 0.22,
     wall: { count: 4, jump: 0.1, gap: 1.5 },
     wind: { x: 4, z: 2 },
@@ -316,7 +290,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 30,
     kicks: 8,
     goal: { type: 'goles', n: 2 },
-    bonus: 'angulo',
     keeper: 0.28,
     wall: { count: 3, jump: 0.28 },
     wind: { x: 2, z: -6 },
@@ -331,7 +304,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 22,
     kicks: 8,
     goal: { type: 'puntos', n: 400 },
-    bonus: 'aro',
     keeper: 0.21,
     wall: { count: 4, jump: 0.32 },
     wind: { x: -7, z: 4 },
@@ -345,7 +317,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 8,
     kicks: 9,
     goal: { type: 'goles', n: 2 },
-    bonus: 'rosca',
     keeper: 0.26,
     wall: { count: 3, jump: 0.2 },
     wind: { x: 4, z: 0 },
@@ -358,7 +329,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 20,
     kicks: 8,
     goal: { type: 'goles', n: 3 },
-    bonus: 'bombazo',
     keeper: 0.3,
     wall: { count: 5, jump: 0.28, gap: 1.2, lying: true },
     wind: { x: -5, z: 0 },
@@ -371,7 +341,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 21,
     kicks: 9,
     goal: { type: 'roscas', n: 2 },
-    bonus: 'angulo',
     keeper: 0.18,
     wall: { count: 5, jump: 0.36 },
     wind: { x: 5, z: 1 },
@@ -384,7 +353,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 23,
     kicks: 9,
     goal: { type: 'puntos', n: 400 },
-    bonus: 'aro',
     keeper: 0.2,
     wall: { count: 4, jump: 0.34 },
     wind: { x: 6.5, z: 0 },
@@ -398,7 +366,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 32,
     kicks: 9,
     goal: { type: 'goles', n: 2 },
-    bonus: 'bombazo',
     keeper: 0.27,
     wall: { count: 4, jump: 0.36 },
     wind: { x: -4, z: 2.5 },
@@ -411,7 +378,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 19,
     kicks: 9,
     goal: { type: 'goles', n: 2 },
-    bonus: 'rosca',
     keeper: 0.27,
     wall: { count: 5, jump: 0.42, lying: true },
     wind: { x: -6, z: 3 },
@@ -424,7 +390,6 @@ export const LEVELS: readonly LevelSpec[] = [
     z: 24,
     kicks: 9,
     goal: { type: 'puntos', n: 450 },
-    bonus: 'angulo',
     keeper: 0.3,
     wall: { count: 5, jump: 0.44, lying: true },
     wind: { x: 5.5, z: 2 },
@@ -459,39 +424,40 @@ export function scoreOf(level: LevelSpec, r: Scored): number {
 /** The most a single kick can add. */
 export const bestKick = (level: LevelSpec): number => (level.goal.type === 'puntos' ? 150 + Math.max(0, ...(level.rings ?? []).map((x) => x.points)) : 1);
 
-export function bonusMet(b: Bonus, r: Scored): boolean {
-  if (r.outcome !== 'gol') return false;
-  switch (b) {
-    case 'angulo':
-      return r.corner;
-    case 'aro':
-      return r.ring > 0;
-    case 'rosca':
-      return Math.abs(r.curl) >= CURLY;
-    case 'suave':
-      return r.power <= SOFT + 0.004;
-    case 'bombazo':
-      return r.power >= HARD - 0.004;
-    case 'rasante':
-      return isLow(r);
-  }
-}
+/** The three stars of a level, each one on its own. They add up between tries. */
+export const STAR_PASS = 1;
+export const STAR_SPARE = 2;
+export const STAR_CLASS = 4;
+export const starCount = (mask: number): number => (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1);
 
-/** Kicks that must be left over for the star of the spare ones. */
+/** Kicks that must be left over for the second star. */
 export const spareNeeded = (level: LevelSpec): number => Math.max(2, Math.round(level.kicks * 0.3));
 
-export interface Checks {
-  goal: boolean;
-  bonus: boolean;
-  spare: boolean;
+/** Stars of one go at a level. Without the objective there are none. */
+export function starsFor(level: LevelSpec, score: number, kicksLeft: number, classy: boolean): number {
+  if (score < level.goal.n) return 0;
+  return STAR_PASS | (kicksLeft >= spareNeeded(level) ? STAR_SPARE : 0) | (classy ? STAR_CLASS : 0);
 }
 
-/** One star per check, and none without the objective. */
-export function checksFor(level: LevelSpec, score: number, kicksLeft: number, bonus: boolean): Checks {
-  const goal = score >= level.goal.n;
-  return { goal, bonus: goal && bonus, spare: goal && kicksLeft >= spareNeeded(level) };
+/** A goal that earns the third star: through the star's own ring, or an excellent one. */
+export const isClassy = (r: Pick<ShotResult, 'outcome' | 'star' | 'feats'>): boolean => r.outcome === 'gol' && (r.star || r.feats.length > 0);
+
+/**
+ * The ring of the third star, in a top corner. It leaves alone the corners that
+ * already have a ring for points: going through one of those is class enough.
+ */
+export function starRing(i: number): RingSpec | null {
+  const level = LEVELS[i]!;
+  // Mostly the far post, where there is room. Now and then, the one that hurts.
+  const far = level.x === 0 ? (i % 2 ? 1 : -1) : -Math.sign(level.x);
+  const first = i % 4 === 3 ? -far : far;
+  for (const s of [first, -first]) {
+    const x = s * 2.95;
+    const taken = level.rings?.some((r) => Math.hypot(r.x - x, r.y - 1.95) < r.r + 0.42 + Math.max(r.move?.x ?? 0, r.move?.y ?? 0));
+    if (!taken) return { x, y: 1.95, r: 0.42, points: 0, star: true };
+  }
+  return null;
 }
-export const starsOf = (c: Checks): number => Number(c.goal) + Number(c.bonus) + Number(c.spare);
 
 const NOUNS: Record<GoalType, [string, string]> = {
   goles: ['gol', 'goles'],
@@ -509,13 +475,5 @@ const DETAIL: Partial<Record<GoalType, string>> = {
 };
 export const goalText = (level: LevelSpec): string => `${level.goal.type === 'puntos' ? 'Sumá' : 'Meté'} ${amount(level, level.goal.n)} en ${level.kicks} tiros${DETAIL[level.goal.type] ?? ''}`;
 
-const BONUS_TEXT: Record<Bonus, string> = {
-  angulo: 'Clavá uno al ángulo',
-  aro: 'Meté uno por un aro',
-  rosca: 'Meté uno con mucha rosca',
-  suave: 'Meté uno con 55 de fuerza o menos',
-  bombazo: 'Meté uno con 90 de fuerza o más',
-  rasante: 'Meté uno rasante',
-};
-export const bonusText = (level: LevelSpec): string => BONUS_TEXT[level.bonus];
 export const spareText = (level: LevelSpec): string => `Que te sobren ${spareNeeded(level)} tiros`;
+export const classText = (i: number): string => (starRing(i) ? 'Meté uno por el aro celeste, o un golazo' : 'Meté un golazo: al ángulo, de palo o con rosca');

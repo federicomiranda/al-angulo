@@ -1,6 +1,8 @@
 import type { PipRect } from '../core/engine';
 import { RED_ZONE, describePower, describeStrike, type Strike } from '../input/kick';
 import type { BallSpot } from '../world/strikeBall';
+import { FEATS, type FeatId } from '../game/feats';
+import { FIRE_AT } from '../game/streak';
 import { ADJ } from './strings';
 import { h, icon } from './dom';
 
@@ -25,7 +27,11 @@ const PANEL_KEYS = ['Q', 'W', 'E', 'A', 'S', 'D'];
 /** Everything drawn over the pitch while a play is running. */
 export class Hud {
   readonly root = h('div.hud');
-  readonly top = h('div.hud-top');
+  /** Where each mode puts its scoreboard. */
+  readonly top = h('div.hud-board');
+  private readonly streakPips = Array.from({ length: FIRE_AT }, () => icon('flame'));
+  private readonly streakText = h('b');
+  private readonly streakBox = h('div.streak', { hidden: true, role: 'status' }, ...this.streakPips, this.streakText);
   private readonly toastBox = h('div.toast', { role: 'status', 'aria-live': 'polite' });
   private readonly hintBox = h('div.hint');
 
@@ -83,6 +89,13 @@ export class Hud {
   private readonly windBox = h('div.wind', { hidden: true }, this.windArrow, h('div', this.windText, h('small', 'viento')));
   private readonly leftBtn = h('button.nudge.left', { type: 'button', 'aria-label': ADJ.left }, icon('back'));
   private readonly rightBtn = h('button.nudge.right', { type: 'button', 'aria-label': ADJ.right }, icon('next'));
+  private readonly eyeCount = h('b');
+  private readonly eyeBtn = h('button.eye', { type: 'button', hidden: true }, icon('eye'), h('span', 'Ojo de Halcón'), this.eyeCount);
+  private readonly againNote = h('small');
+  private readonly againLabel = h('span');
+  private readonly againBtn = h('button.btn.sol.again-go', { type: 'button' }, icon('retry'), h('span.again-text', this.againLabel, this.againNote));
+  private readonly otherBtn = h('button.btn.paper.again-other', { type: 'button' });
+  private readonly againBox = h('div.again', { hidden: true }, this.againBtn, this.otherBtn);
   private readonly pipFrame = h('div.pip', { hidden: true });
   private readonly pressFill = h('i');
   private readonly pressWord = h('b');
@@ -107,7 +120,7 @@ export class Hud {
     this.svg.append(this.panelGroup, this.spotMark, this.head);
     this.root.append(
       this.svg,
-      this.top,
+      h('div.hud-top', this.top, this.streakBox),
       this.windBox,
       this.pressBox,
       this.headWord,
@@ -118,8 +131,10 @@ export class Hud {
       this.ghost,
       this.leftBtn,
       this.rightBtn,
+      this.eyeBtn,
       this.toastBox,
       this.hintBox,
+      this.againBox,
     );
     parent.append(this.root);
     this.adjust(null);
@@ -143,17 +158,78 @@ export class Hud {
     this.pip(null);
     this.pressure(null);
     this.wind(null);
-    this.toastBox.className = 'toast';
+    this.eye(null);
+    this.again(null);
+    this.hushAll();
   }
 
-  toast(text: string, tone: ToastTone = 'info', sub = '', seconds = 1.7, low = false): void {
+  toast(text: string, tone: ToastTone = 'info', sub = '', seconds = 1.7, place: '' | 'low' | 'mid' = '', extra: HTMLElement | null = null): void {
     clearTimeout(this.toastTimer);
     const t = this.toastBox;
     t.className = 'toast';
-    t.replaceChildren(h('strong', text), sub ? h('span', sub) : '');
+    t.replaceChildren(h('strong', text), ...(extra ? [extra] : []), sub ? h('span', sub) : '');
     void t.offsetWidth; // Restarts the animation.
-    t.className = `toast on ${tone}${text.length > 11 ? ' long' : ''}${low ? ' low' : ''}`;
+    t.className = `toast on ${tone}${text.length > 11 ? ' long' : ''}${place ? ` ${place}` : ''}`;
     this.toastTimer = window.setTimeout(() => t.classList.remove('on'), seconds * 1000);
+  }
+
+  /** The shout of a goal or a save, with what made it special and what it pays. */
+  cheer(o: { title: string; tone: 'goal' | 'save'; sub: string; feats: readonly FeatId[]; coins: number; fire: boolean; seconds: number }): void {
+    const tags = [
+      ...o.feats.map((f) => h('em', FEATS[f].name, h('b', `×${FEATS[f].mult}`))),
+      o.fire ? h('em.hot', icon('flame'), 'En Llamas', h('b', '×2')) : null,
+      o.coins ? h('em.pay', icon('coin'), h('b', `+${o.coins}`)) : null,
+    ].filter((e) => e !== null);
+    this.toast(o.title, o.tone, o.sub, o.seconds, '', tags.length ? h('div.feats', ...tags) : null);
+    this.toastBox.classList.toggle('special', o.feats.length > 0);
+  }
+
+  /** Takes every message off the pitch at once. */
+  hushAll(): void {
+    clearTimeout(this.toastTimer);
+    this.toastBox.className = 'toast';
+  }
+
+  /** Goals and saves in a row. From the third one on, everything burns. */
+  streak(n: number): void {
+    const fire = n >= FIRE_AT;
+    this.streakBox.hidden = n === 0;
+    this.streakBox.classList.toggle('fire', fire);
+    this.streakPips.forEach((p, i) => p.classList.toggle('on', i < n));
+    this.streakText.textContent = fire ? `${n} ×2` : '';
+    this.streakBox.setAttribute('aria-label', fire ? `En Llamas: ${n} seguidos, monedas por dos` : `${n} seguidos`);
+    this.root.classList.toggle('burning', fire);
+  }
+
+  /** The moment the streak catches fire. */
+  ignite(): void {
+    const e = h('div.ignite', icon('flame'), h('strong', '¡En Llamas!'), h('span', 'Monedas ×2 hasta que falles'));
+    this.root.append(e);
+    setTimeout(() => e.remove(), 1900);
+  }
+
+  /** One button to go again, as big as the thumb needs, and maybe a way out next to it. */
+  again(o: { label: string; note?: string; other?: string } | null, pick: ((what: 'again' | 'other') => void) | null = null): void {
+    this.againBox.hidden = !o;
+    this.root.classList.toggle('deciding', !!o);
+    if (!o) return;
+    this.againLabel.textContent = o.label;
+    this.againNote.textContent = o.note ?? '';
+    this.againNote.hidden = !o.note;
+    this.otherBtn.hidden = !o.other;
+    this.otherBtn.textContent = o.other ?? '';
+    this.againBtn.onclick = (): void => pick?.('again');
+    this.otherBtn.onclick = (): void => pick?.('other');
+  }
+
+  /** "Ojo de Halcón": on or off for this kick, and how many are left or what one costs. */
+  eye(o: { on: boolean; count: number; price: number } | null, onTap: (() => void) | null = null): void {
+    this.eyeBtn.hidden = !o;
+    if (!o) return;
+    this.eyeBtn.classList.toggle('on', o.on);
+    this.eyeBtn.setAttribute('aria-pressed', String(o.on));
+    this.eyeCount.replaceChildren(...(o.on || o.count > 0 ? [`×${o.count}`] : [icon('coin'), String(o.price)]));
+    this.eyeBtn.onclick = onTap;
   }
 
   /** Clears a notice once the player gets going. Shouts stay. */
@@ -214,7 +290,7 @@ export class Hud {
     this.backBtn.hidden = !ball || !onBack;
     if (!ball) return;
     // The label is wide: near the right edge it slides back into the screen.
-    const shift = Math.max(0, 186 - (innerWidth - ball.x));
+    const shift = Math.max(0, (innerHeight < 500 ? 162 : 186) - (innerWidth - ball.x));
     const css = { '--bx': `${ball.x}px`, '--by': `${ball.y}px`, '--br': `${ball.r}px`, '--shift': `${innerWidth > 480 ? shift : 0}px` };
     for (const e of [this.strikeBox, this.backBtn]) for (const [k, v] of Object.entries(css)) e.style.setProperty(k, v);
     this.strikePower.textContent = `Fuerza ${Math.round(power * 100)}`;

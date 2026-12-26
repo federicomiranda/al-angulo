@@ -25,7 +25,7 @@ export interface Strike {
 export interface ShotStats {
   power: number;
   curl: number;
-  /** Steadier leg in the red zone and a longer preview. */
+  /** Steadier leg in the red zone. */
   precision: number;
 }
 
@@ -40,8 +40,11 @@ export const STRIKE_REACH = 0.94;
 
 const DEG = Math.PI / 180;
 
-/** Metres per second at the boot. The same scale for shots and passes. */
-export const kickSpeed = (power: number, stats: ShotStats = BASE_STATS): number => (7 + 26 * clamp(power)) * lerp(1, stats.power, 0.8);
+/**
+ * Metres per second at the boot. The same scale for shots and passes. A
+ * stronger leg shows at the top of the meter: soft kicks feel the same.
+ */
+export const kickSpeed = (power: number, stats: ShotStats = BASE_STATS): number => (7 + 26 * clamp(power)) * lerp(1, stats.power, clamp(power));
 
 /**
  * Launch angle for a contact height, straight lines all the way: every bit

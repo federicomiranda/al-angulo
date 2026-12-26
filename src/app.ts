@@ -1,11 +1,20 @@
 import { isTouch } from './core/engine';
 import { Cancelled, Stage } from './game/stage';
+import { BOOTS, EYE_PRICE } from './game/data/shop';
+import { coinsFor, type FeatId } from './game/feats';
 import { MenuScene } from './game/menu';
 import { Save } from './game/save';
 import { careerMode } from './game/modes/career';
 import { cupMode } from './game/modes/cup';
+import { dailyMode } from './game/modes/daily';
 import { levelsMode } from './game/modes/levels';
+import { survivalMode } from './game/modes/survival';
 import { tutorialMode } from './game/modes/tutorial';
+import type { DefendResult } from './game/plays/defend';
+import type { Echo, ShotResult } from './game/plays/shoot';
+import { playerStats, reachOf } from './game/skills';
+import { Streak } from './game/streak';
+import type { ShotStats } from './input/kick';
 import { button, h, icon } from './ui/dom';
 import { controlsCard, keeperToggle } from './ui/screens/controls';
 import { homeScreen, type HomeChoice } from './ui/screens/home';
@@ -16,6 +25,8 @@ export class App {
   readonly save = new Save();
   readonly stage: Stage;
   readonly menu: MenuScene;
+  /** Goals and saves in a row. It survives a change of mode, not a reload. */
+  readonly streak = new Streak();
   private readonly layer = h('div.screens');
   private readonly pauseBtn: HTMLButtonElement;
   private readonly curtain = h('div.curtain', { 'aria-hidden': 'true' });
@@ -33,6 +44,23 @@ export class App {
     this.pauseBtn.hidden = true;
     ui.append(this.pauseBtn, this.layer, this.curtain);
     this.menu = new MenuScene(this.stage);
+    this.stage.control.eyes = {
+      price: EYE_PRICE,
+      count: () => this.save.data.eyes,
+      buy: () => {
+        const missing = EYE_PRICE - this.save.data.coins;
+        if (missing > 0) return missing;
+        this.save.update((d) => {
+          d.coins -= EYE_PRICE;
+          d.eyes++;
+        });
+        return 0;
+      },
+      spend: () =>
+        this.save.update((d) => {
+          d.eyes = Math.max(0, d.eyes - 1);
+        }),
+    };
     addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (this.guide) this.closeControls();
@@ -50,6 +78,7 @@ export class App {
     if (this.stage.cancelled) return Promise.reject(new Cancelled());
     this.asking++;
     this.syncPlay();
+    this.stage.hud.hushAll();
     return new Promise((resolve) => {
       let el: HTMLElement | null = null;
       let closed = false;
@@ -90,6 +119,7 @@ export class App {
     this.playing = on;
     this.stage.hud.show(on);
     this.syncPlay();
+    this.burn();
     if (on) this.menu.leave();
     else {
       this.stage.hud.top.replaceChildren();
@@ -137,6 +167,76 @@ export class App {
     this.save.update((d) => {
       d.coins += Math.round(n);
     });
+  }
+
+  // The player ----------------------------------------------------------------
+
+  /** Boots and training together. */
+  get stats(): ShotStats {
+    const { equipped, skills } = this.save.data;
+    return playerStats((BOOTS.find((b) => b.id === equipped.boots) ?? BOOTS[0]!).stats, skills);
+  }
+
+  /** Once: that free kicks can be looked at from the side. */
+  teachOrbit(): void {
+    this.stage.hud.hint(isTouch ? 'Arrastrá al costado, o usá las flechas, para girar alrededor de la pelota' : 'Con A y D, o arrastrando al costado, girás alrededor de la pelota');
+    this.save.update((d) => {
+      d.seen.orbit = true;
+    });
+  }
+
+  /** How far the player dives. */
+  get reach(): number {
+    return reachOf(this.save.data.skills);
+  }
+
+  /** Books a kick of the player: records, streak and coins. Every mode goes through here. */
+  scored(r: ShotResult): Echo {
+    const goal = r.outcome === 'gol';
+    this.save.update((d) => {
+      d.seen.shoot = true;
+      if (goal) d.stats.goals++;
+      if (r.corner) d.stats.corners++;
+    });
+    return goal ? this.reward(r.feats) : this.cool();
+  }
+
+  /** The same for a penalty faced as a keeper. A goal of theirs breaks nothing. */
+  saved(r: DefendResult): Echo {
+    const saved = r.outcome === 'atajada';
+    this.save.update((d) => {
+      d.seen.keep = true;
+      if (saved) d.stats.saves++;
+    });
+    return saved ? this.reward(r.feats) : {};
+  }
+
+  private reward(feats: readonly FeatId[]): Echo {
+    const ignited = this.streak.hit();
+    const { fire, count } = this.streak;
+    const coins = coinsFor(feats, fire);
+    this.save.update((d) => {
+      d.coins += coins;
+      d.streak = Math.max(d.streak, count);
+      for (const f of feats) d.feats[f]++;
+    });
+    if (ignited) this.stage.audio.ignite();
+    this.burn();
+    return { coins, fire, ignited };
+  }
+
+  private cool(): Echo {
+    if (this.streak.miss()) this.stage.audio.douse();
+    this.burn();
+    return {};
+  }
+
+  /** Brings the ball, the stands and the scoreboard up to the streak. */
+  private burn(): void {
+    const { stage, streak } = this;
+    stage.fire = streak.fire;
+    stage.audio.heat(this.playing && streak.fire);
+    stage.hud.streak(this.playing ? streak.count : 0);
   }
 
   toggleMute(): boolean {
@@ -238,6 +338,8 @@ export class App {
         else if (go === 'copa') await cupMode(this);
         else if (go === 'libres') await levelsMode(this);
         else if (go === 'carrera') await careerMode(this);
+        else if (go === 'dia') await dailyMode(this);
+        else if (go === 'subita') await survivalMode(this);
         else await lockerScreen(this);
       } catch (e) {
         if (!(e instanceof Cancelled)) console.error(e);

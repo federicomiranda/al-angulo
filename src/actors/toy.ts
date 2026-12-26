@@ -1,4 +1,4 @@
-import { Bone, BufferAttribute, BufferGeometry, Color, Group, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type Texture } from 'three';
+import { Bone, BufferAttribute, BufferGeometry, Color, Group, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type Texture } from 'three';
 import { clamp, damp, pick, range, type V3 } from '../core/math';
 import type { Kit } from '../game/data/teams';
 import type { Capsule } from '../physics/ball';
@@ -340,6 +340,30 @@ export class Toy {
     return this.clipName;
   }
 
+  /**
+   * See-through, for whoever stands between the camera and what matters. The
+   * depth goes first and paints nothing, so only the outside of the body shows.
+   */
+  fade(opacity: number): void {
+    const solid = opacity > 0.99;
+    if (!solid && !this.veil) {
+      this.veil = new SkinnedMesh(this.mesh.geometry, new MeshBasicMaterial({ colorWrite: false, transparent: true }));
+      this.veil.frustumCulled = false;
+      this.veil.renderOrder = 1;
+      this.veil.bind(this.mesh.skeleton, this.mesh.bindMatrix);
+      this.group.add(this.veil);
+    }
+    if (this.veil) this.veil.visible = !solid;
+    const { material } = this;
+    if (material.transparent === solid) {
+      material.transparent = !solid;
+      material.needsUpdate = true;
+      this.mesh.renderOrder = solid ? 0 : 2;
+    }
+    material.opacity = opacity;
+  }
+  private veil: SkinnedMesh<BufferGeometry, MeshBasicMaterial> | null = null;
+
   /** Position inside the current clip, 0..1. */
   get phase(): number {
     return (this.clipTime / this.clip.dur) % 1;
@@ -490,6 +514,7 @@ export class Toy {
     this.mesh.geometry.dispose();
     this.mesh.skeleton.dispose();
     this.material.dispose();
+    this.veil?.material.dispose();
     this.texture.dispose();
   }
 }

@@ -1,6 +1,8 @@
 import type { App } from '../../app';
 import { isTouch } from '../../core/engine';
+import { BALLS } from '../../game/data/shop';
 import type { SaveData } from '../../game/save';
+import { ballIcon } from '../../world/ballSkin';
 import { button, h, icon } from '../dom';
 
 type Mode = SaveData['keeper'];
@@ -46,20 +48,10 @@ export function keeperToggle(app: App, art = false): HTMLElement {
   return box;
 }
 
-/** The ball in squares: the same one that shows up when it is time to strike. */
+/** The ball of the game with the five spots to strike it. */
 function ballArt(): string {
-  const N = 12;
-  const cells: string[] = [];
-  for (let x = 0; x < N; x++)
-    for (let y = 0; y < N; y++) {
-      const dx = x - N / 2 + 0.5;
-      const dy = y - N / 2 + 0.5;
-      if (Math.hypot(dx, dy) > N / 2 + 0.08) continue;
-      const patch = Math.max(Math.abs(dx), Math.abs(dy)) < 2 || (Math.abs(Math.abs(dx) - Math.abs(dy)) < 1.1 && Math.hypot(dx, dy) > 4.7);
-      cells.push(`<rect x="${x * 10}" y="${y * 10}" width="10" height="10" fill="${patch ? '#2a3a43' : (x + y) % 2 ? '#fff' : '#f1f3ef'}"/>`);
-    }
-  const spot = (x: number, y: number, k = ''): string => `<rect x="${x - 7}" y="${y - 7}" width="14" height="14" fill="var(--coral)" stroke="#fff" stroke-width="3" ${k}/>`;
-  return `<svg viewBox="-2 -2 124 124" shape-rendering="crispEdges" aria-hidden="true">${cells.join('')}${spot(60, 60)}${spot(60, 16)}${spot(60, 104)}${spot(16, 60)}${spot(104, 60)}</svg>`;
+  const spot = (x: number, y: number): string => `<circle cx="${x}" cy="${y}" r="8" fill="var(--coral)" stroke="#fff" stroke-width="3"/>`;
+  return `<svg viewBox="0 0 120 120" aria-hidden="true"><image href="${ballIcon(BALLS[0]!.design)}" width="120" height="120"/>${spot(60, 60)}${spot(60, 17)}${spot(60, 103)}${spot(17, 60)}${spot(103, 60)}</svg>`;
 }
 
 const step = (n: number, title: string, ...body: (Node | string)[]): HTMLElement => h('section.how', h('h3', h('b.how-n', n), title), ...body);
@@ -93,7 +85,9 @@ function kickPage(): HTMLElement {
       ),
       h('p', 'En el medio sale seca y derecha. Cuanto más lejos del medio, más sube o más dobla.'),
     ),
-    h('p.how-tip', h('b', 'Para pasar la barrera: '), 'fuerza media y golpe en la mitad de abajo. Los puntitos muestran el arranque real del tiro, con efecto y viento.'),
+    h('p.how-tip', h('b', 'Para pasar la barrera: '), 'fuerza media y golpe en la mitad de abajo. O girá la vista y buscala por afuera, con rosca.'),
+    h('p.how-tip', h('b', 'Girar la vista: '), 'en los tiros libres la pelota no se mueve, pero vos sí. Arrastrá al costado o usá las flechas de abajo.'),
+    h('p.how-tip', h('b', 'Ojo de Halcón: '), 'dibuja el vuelo entero, exacto, con efecto y viento. Se gasta uno por tiro.'),
   );
 }
 
@@ -119,12 +113,15 @@ function teamPage(): HTMLElement {
 function keysPage(): HTMLElement {
   const key = (...names: string[]): HTMLElement => h('span.keys', ...names.map((n) => h('kbd', n)));
   const rows: [string, HTMLElement][] = [
+    ['Girar la vista', key('←', '→')],
+    ['Empezar a cargar', key('↑')],
     ['Apuntar y cargar', key('←', '→', '↑', '↓')],
     ['Fijar la fuerza', key('Espacio')],
     ['Mover el golpe', key('←', '→', '↑', '↓')],
     ['Patear', key('Espacio')],
     ['Apuntar de nuevo', key('R')],
-    ['Correr la pelota', key('Q', 'E')],
+    ['Ojo de Halcón', key('H')],
+    ['Reintentar', key('Espacio')],
     ['Volar arriba', key('Q', 'W', 'E')],
     ['Volar abajo', key('A', 'S', 'D')],
     ['Cabecear', key('←', '→', '↑', '↓', 'Espacio')],
@@ -133,7 +130,7 @@ function keysPage(): HTMLElement {
   return h(
     'div.guide',
     h('dl.key-list', ...rows.flatMap(([what, k]) => [h('dt', what), h('dd', k)])),
-    h('p', 'También sirven WASD en lugar de las flechas, Enter en lugar de Espacio y los números del 1 al 6 para las zonas del arco.'),
+    h('p', 'También sirven WASD en lugar de las flechas, Enter en lugar de Espacio y los números del 1 al 6 para las zonas del arco. Con Q y E girás la vista aunque ya estés cargando.'),
   );
 }
 

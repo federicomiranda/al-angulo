@@ -146,22 +146,37 @@ export function foresee(p0: V3, v0: V3, w0: V3, wind: V3, seconds: number, step 
 const scout = new BallSim();
 const marks: V3[] = [];
 
+export interface Flight {
+  /** One point per step of the simulation. The array is reused by the next call. */
+  path: readonly V3[];
+  /** Where the centre of the ball crosses the goal line, posts included. Null when it never gets there. */
+  at: { x: number; y: number } | null;
+}
+
 /**
- * First metres of a kick for the dotted line. It is the ball of the game, step
- * by step at 240 Hz, with its drag, its fading spin, the wind and the bounces.
+ * The whole flight of a kick, up to the goal line. It is the ball of the game,
+ * step by step at 240 Hz, with its drag, its fading spin, the wind, the bounces
+ * and the posts: what it says is what happens if nobody gets in the way.
  */
-export function previewPath(p0: V3, v0: V3, w0: V3, wind: V3, metres: number, out: V3[]): V3[] {
+export function wholeFlight(p0: V3, v0: V3, w0: V3, wind: V3, maxT = 5): Flight {
   scout.reset(p0);
   copy3(scout.wind, wind);
   scout.launch(v0, w0);
-  out.length = 0;
-  for (let i = 0; i < 720; i++) {
+  const out: V3[] = [];
+  const total = Math.round(maxT / PHYS_DT);
+  let before = p0;
+  for (let i = 0; i < total; i++) {
     scout.step(PHYS_DT);
-    // Drawn again every frame: the points are reused.
-    out.push(copy3((marks[i] ??= v3()), scout.p));
-    if (Math.hypot(scout.p.x - p0.x, scout.p.z - p0.z) >= metres) break;
+    const p = copy3((marks[i] ??= v3()), scout.p);
+    out.push(p);
+    if (p.z <= 0) {
+      const k = clamp(before.z / (before.z - p.z || 1e-6));
+      return { path: out, at: { x: before.x + (p.x - before.x) * k, y: before.y + (p.y - before.y) * k } };
+    }
+    if (scout.onGround && scout.speed() < 0.3) break;
+    before = p;
   }
-  return out;
+  return { path: out, at: null };
 }
 
 /** Like `flyTo`, but the ball bounces and rolls on its way to the plane. */

@@ -2,7 +2,6 @@ import type { App } from '../../app';
 import { aimShot } from '../../camera/director';
 import { button, h } from '../../ui/dom';
 import { resultScreen } from '../../ui/screens/result';
-import { BOOTS } from '../data/shop';
 import { TEAMS, keeperKit, rivalKit } from '../data/teams';
 import { heroLook } from '../menu';
 import { DefendPlay, zoneOf } from '../plays/defend';
@@ -59,7 +58,7 @@ export async function tutorialMode(app: App): Promise<void> {
         keeperLevel: 0,
         // A straight kick over the wall is a goal.
         lesson: true,
-        stats: BOOTS.find((b) => b.id === save.data.equipped.boots)!.stats,
+        stats: app.stats,
         wall: { count: 3, jump: 0, kit: rival },
         fans: [hero.kit.base, hero.kit.second],
       });

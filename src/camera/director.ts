@@ -77,37 +77,58 @@ export interface ViewInfo {
 
 /**
  * Behind the ball, with the goal in the upper half and room for the thumb
- * below. `lean` (0..1) moves in for the close-up of the strike.
+ * below. `lean` (0..1) moves in for the close-up of the strike and `orbit`
+ * turns around the ball, in radians, positive to the right.
  */
-export function aimShot(view: ViewInfo, ball: () => V3, lean: () => number = () => 0): CameraShot {
+export function aimShot(view: ViewInfo, ball: () => V3, lean: () => number = () => 0, orbit: () => number = () => 0): CameraShot {
   return (out) => {
     const b = ball();
     // Lying down there is no room to move in without losing the goal.
     const k = lean() * (view.portrait ? 1 : 0.2);
     const aimX = b.x * 0.12;
     const d = Math.hypot(b.x - aimX, b.z);
-    const dx = (b.x - aimX) / d;
-    const dz = b.z / d;
+    const o = orbit();
+    const yaw = Math.atan2(aimX - b.x, b.z) + o;
     const wide = clamp((view.aspect - 0.6) / 1.1);
     const back = (6.2 - wide * 1.2) * (1 - k * 0.2);
     const h = 3.4 - wide * 1.15 + clamp((d - 11) / 20) * 0.4 + k * 0.25;
-    out.pos.set(b.x + dx * back, h, b.z + dz * back);
-    out.fov = fitFov(4.7, d + back, view.aspect, view.portrait ? 48 : 36, 66);
+    const x = b.x - Math.sin(yaw) * back;
+    const z = b.z + Math.cos(yaw) * back;
+    // The ball stays on one side of the frame and the goal on the other.
+    const toGoal = Math.atan2(aimX - x, z);
+    const turn = Math.atan2(Math.sin(yaw - toGoal), Math.cos(yaw - toGoal));
+    const share = view.portrait ? 0.5 : 0.62;
+    const look = toGoal + turn * share;
+    const reach = Math.hypot(aimX - x, z);
+    const straight = fitFov(4.7, d + back, view.aspect, view.portrait ? 48 : 36, 66);
+    const half0 = Math.tan((straight * Math.PI) / 360) * view.aspect;
+    const goal = Math.tan(Math.abs(turn) * share) + 4.1 / reach;
+    const near = Math.tan(Math.abs(turn) * (1 - share)) / 0.78;
+    const ease = clamp(Math.abs(o) / 0.12);
+    const half1 = Math.max(half0, Math.max(goal, near) * ease);
+    out.fov = Math.min(view.portrait ? 74 : 60, (Math.atan(half1 / view.aspect) * 360) / Math.PI);
+    out.pos.set(x, h, z);
     // Pitch that leaves the ball near the bottom, inside the thumb's reach.
     const half = Math.tan((out.fov * Math.PI) / 360);
     const pitch = Math.atan2(h - 0.15, back) - Math.atan(half * (view.portrait ? 0.62 : 0.66));
-    const reach = d + back;
-    out.look.set(aimX, h - Math.tan(pitch) * reach, 0);
+    out.look.set(x + Math.sin(look) * reach, h - Math.tan(pitch) * reach, z - Math.cos(look) * reach);
   };
 }
+
+/** How far to each side a loose ball can take the camera: the goal never leaves the frame. */
+const LOOSE = 4.2;
 
 /** Chases the ball and leans into its curve. */
 export function followShot(view: ViewInfo, ball: () => V3, start: V3): CameraShot {
   const eye = new Vector3();
   const look = new Vector3();
   let ready = false;
+  let arrived = false;
   return (out, dt) => {
-    const b = ball();
+    let b = ball();
+    // Once it got there, rebounds and strays are not worth losing the goal for.
+    arrived ||= b.z < 1.5;
+    if (arrived) b = { x: clamp(b.x, -LOOSE, LOOSE), y: b.z < 0 ? Math.min(b.y, 2.8) : b.y, z: clamp(b.z, -1.5, 5) };
     const travelled = clamp(1 - b.z / Math.max(1, start.z));
     const zBack = 5.4 - travelled * 0.6;
     // Up and to the right first: the kicker stands on the left, and walls are tall.
@@ -146,7 +167,7 @@ export function cornerShot(view: ViewInfo, x: number, y: number, ball: () => V3)
   const look = new Vector3(x, y, 0);
   return (out, dt) => {
     const b = ball();
-    look.x = damp(look.x, x * 0.65 + b.x * 0.35, 9, dt);
+    look.x = damp(look.x, x * 0.65 + clamp(b.x, -LOOSE, LOOSE) * 0.35, 9, dt);
     look.y = damp(look.y, y * 0.6 + Math.min(b.y, 2.6) * 0.4, 9, dt);
     look.z = damp(look.z, Math.max(-1, Math.min(b.z, 2)) * 0.6, 9, dt);
     out.pos.set(x - s * (view.portrait ? 3.1 : 3.4), 0.75, view.portrait ? 5.4 : 4.6);
@@ -155,18 +176,19 @@ export function cornerShot(view: ViewInfo, x: number, y: number, ball: () => V3)
   };
 }
 
-/** Over the keeper's shoulder: the whole mouth of the goal and the kicker, with nothing in between. */
+/** Right behind the middle of the goal, at eye height, looking straight at the penalty spot. */
 export function keeperShot(view: ViewInfo): CameraShot {
   return (out) => {
-    const half = 4.15;
-    const fov = view.portrait ? 38 : 40;
+    // Lying down, the margins leave the scoreboard and the inset clear of the corners.
+    const half = view.portrait ? 4.15 : 4.6;
+    const fov = view.portrait ? 52 : 42;
     const dist = clamp(half / (Math.tan((fov * Math.PI) / 360) * view.aspect), 6.2, 24);
-    // A step to the side: the keeper's head never hides the ball on the spot.
-    out.pos.set(view.portrait ? 1.6 : 0.95, view.portrait ? 5.2 : 2.4, -dist);
-    out.fov = fitFov(half, dist, view.aspect, 30, 66);
-    // Upright, the goal is a thin band: lower it to where the thumbs are.
-    const drop = view.portrait ? Math.tan((out.fov * Math.PI) / 360) * dist * 0.2 : 0.1;
-    out.look.set(0, 1.12 + drop, view.portrait ? 0 : 2.5);
+    out.pos.set(0, view.portrait ? 2.6 : 2.5, -dist);
+    out.fov = fitFov(half, dist, view.aspect, 34, 66);
+    // Upright, the goal is a thin band: lower it to where the thumbs are. Lying
+    // down, the crossbar sits right under the scoreboard.
+    const tan = Math.tan((out.fov * Math.PI) / 360) * dist;
+    out.look.set(0, view.portrait ? 1.12 + tan * 0.2 : out.pos.y - tan * 0.45, 0);
   };
 }
 

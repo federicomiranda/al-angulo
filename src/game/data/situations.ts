@@ -61,7 +61,7 @@ export interface ShotPlan {
   penalty?: boolean;
   /** Extra players come with the difficulty of the match. */
   wall?: WallSpec;
-  adjust?: number;
+  orbit?: boolean;
   /** Seconds before someone gets there. */
   clock?: number;
   rush?: number;
@@ -419,21 +419,21 @@ export const SITUATIONS: readonly Situation[] = [
     name: 'Tiro libre frontal',
     tip: 'La barrera está armada. Por arriba o con rosca.',
     tier: 0,
-    play: { kind: 'tiro', ball: { x: 1.6, z: 19 }, wall: { count: 3, jump: 0.1 }, adjust: 1.2 },
+    play: { kind: 'tiro', ball: { x: 1.6, z: 19 }, wall: { count: 3, jump: 0.1 }, orbit: true },
   },
   {
     id: 'esquinado',
     name: 'Tiro libre esquinado',
     tip: 'Desde el costado conviene buscar el segundo palo.',
     tier: 0,
-    play: { kind: 'tiro', ball: { x: 10.5, z: 18 }, wall: { count: 2, jump: 0.1 }, adjust: 1.2 },
+    play: { kind: 'tiro', ball: { x: 10.5, z: 18 }, wall: { count: 2, jump: 0.1 }, orbit: true },
   },
   {
     id: 'lejano',
     name: 'Tiro libre de lejos',
     tip: 'Casi treinta metros. Fuerza y al ángulo.',
     tier: 1,
-    play: { kind: 'tiro', ball: { x: -3, z: 27.5 }, wall: { count: 2, jump: 0.2 }, adjust: 1.2 },
+    play: { kind: 'tiro', ball: { x: -3, z: 27.5 }, wall: { count: 2, jump: 0.2 }, orbit: true },
   },
   {
     id: 'manoamano',
@@ -479,14 +479,14 @@ export const CLIMAX: readonly Situation[] = [
     name: 'Tiro libre en el descuento',
     tip: 'No hay tiempo para más. Es ésta.',
     tier: 0,
-    play: { kind: 'tiro', ball: { x: -4.6, z: 20.5 }, wall: { count: 3, jump: 0.15 }, adjust: 1.2 },
+    play: { kind: 'tiro', ball: { x: -4.6, z: 20.5 }, wall: { count: 3, jump: 0.15 }, orbit: true },
   },
   {
     id: 'faltafinalcerca',
     name: 'Falta al borde del área',
     tip: 'Cerquita y con la barrera encima: suave y por arriba.',
     tier: 0,
-    play: { kind: 'tiro', ball: { x: 3.4, z: 17.4 }, wall: { count: 3, jump: 0.1 }, adjust: 1.2 },
+    play: { kind: 'tiro', ball: { x: 3.4, z: 17.4 }, wall: { count: 3, jump: 0.1 }, orbit: true },
   },
   {
     id: 'penalfinal',

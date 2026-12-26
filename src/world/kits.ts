@@ -80,6 +80,10 @@ export function kitCell(kit: Kit, x: number, y: number, panel: Panel): string {
       const d = y - (9 - Math.floor(mid / 3));
       return panel === 'front' && kit.ribbons && d >= 0 && d < 6 ? kit.ribbons[d >> 1]! : base;
     }
+    case 'tape':
+      return panel !== 'sleeve' && kit.ribbons && y >= 7 && y < 12 ? kit.ribbons[y === 7 ? 0 : y === 11 ? 2 : 1] : base;
+    case 'scales':
+      return (y + Math.abs((x % 6) - 2.5 | 0)) % 4 < 2 ? second : base;
     case 'solid':
       return base;
   }
@@ -116,7 +120,7 @@ function digitCells(n: string, big: boolean): { cells: [number, number][]; w: nu
   return { cells, w: at - 1, h };
 }
 
-const patterned = (kit: Kit): boolean => kit.pattern !== 'solid' && kit.pattern !== 'rays' && kit.pattern !== 'flag';
+const patterned = (kit: Kit): boolean => !['solid', 'rays', 'flag', 'tape', 'scales'].includes(kit.pattern);
 
 /** Digits centred on a cell. Busy shirts get a rim of one cell so that the number can be read. */
 function drawNumber(put: (x: number, y: number, c: string) => void, n: string, cx: number, top: number, big: boolean, kit: Kit): void {
@@ -149,7 +153,7 @@ function paintPanel(ctx: Ctx, ox: number, oy: number, u: number, panel: Panel, k
   for (let x = 8; x < 12; x++) put(x, 1, hemOf(kit));
   const crest: [number, number, string][] = [[14, 5, kit.number], [15, 5, kit.number], [14, 6, kit.number], [15, 6, contrast(kit.number)], [14, 7, kit.number], [15, 7, kit.number]];
   for (const [x, y, c] of crest) put(x, y, c);
-  if (kit.pattern !== 'flag') drawNumber(put, number, 10, 10, false, kit);
+  if (kit.pattern !== 'flag' && kit.pattern !== 'tape') drawNumber(put, number, 10, 10, false, kit);
 }
 
 /** The cloth of one player. Cells are drawn large, so their edges stay sharp up close. */

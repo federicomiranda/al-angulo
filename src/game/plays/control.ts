@@ -17,7 +17,7 @@ import {
 import { actionOf } from '../../input/keys';
 import type { SwipePoint } from '../../input/pointer';
 import { BALL_R } from '../../physics/constants';
-import { previewPath } from '../../physics/solver';
+import { wholeFlight } from '../../physics/solver';
 import type { BallSpot } from '../../world/strikeBall';
 import type { Stage } from '../stage';
 
@@ -26,20 +26,35 @@ export interface KickSetup {
   origin(): V3;
   /** Yaw of a centred aim. */
   base(): number;
-  /** Widest aim to each side, in radians. */
-  maxAz(): number;
-  /** Metres to the target, for the length of the marks on the grass. */
-  reach(): number;
-  /** Metres of the flight that the dotted line gives away. */
-  preview(): number;
+  /** Widest aim to one side (-1 left, 1 right), in radians. */
+  maxAz(side: number): number;
   stats: ShotStats;
+  /** Turns the view around the ball, in radians, positive to the right. Only free kicks allow it. */
+  turn?(by: number): void;
+  /** "Ojo de Halcón" can be used on this kick. */
+  eye?: boolean;
   /** The close-up of the ball opened or closed. */
   onStep(step: 'aim' | 'strike'): void;
   onKick(aim: Aim, strike: Strike): void;
 }
 
 type Step = 'off' | 'aim' | 'strike';
+/** What the first drag of step 1 turns out to be. */
+type Gesture = 'aim' | 'turn';
 
+/** The player's stock of "Ojo de Halcón". */
+export interface EyeStock {
+  readonly price: number;
+  count(): number;
+  /** Buys one. Returns the coins that are missing, 0 when it worked. */
+  buy(): number;
+  spend(): void;
+}
+
+/** Pixels before a drag shows what it is. */
+const DECIDE = 12;
+/** Radians per second while a button or a key is held. */
+const TURN_PACE = 0.62;
 /** Where the meter wakes up for whoever plays with the keyboard. */
 const KEY_POWER = 0.5;
 
@@ -67,7 +82,14 @@ export class KickControl {
   private keyed: { power: number; side: number; hold: number } | null = null;
   private goal: KickGoal | null = null;
   private clock = 0;
-  private readonly path: V3[] = [];
+  private gesture: Gesture | null = null;
+  private dragX = 0;
+  /** -1, 0 or 1 while a button of the screen is held. */
+  private nudge = 0;
+  eyes: EyeStock | null = null;
+  private eyeOn = false;
+  /** What the drawn flight was made of, so that it is only flown again when something changes. */
+  private eyeKey = '';
 
   constructor(private readonly stage: Stage) {}
 
@@ -81,6 +103,7 @@ export class KickControl {
 
   begin(setup: KickSetup): void {
     this.setup = setup;
+    this.eyeOn = false;
     this.toAim();
   }
 
@@ -104,14 +127,76 @@ export class KickControl {
     this.setup = null;
     this.coach = false;
     this.goal = null;
+    this.nudge = 0;
+    this.eyeOn = false;
+    hud.adjust(null);
+    hud.eye(null);
     hud.powerGoal(null);
     hud.power(null);
     hud.pull(null);
     hud.strike(null);
     hud.guide(null);
     fx.arrow.hide();
-    fx.dots.hide();
+    fx.eye.hide();
     strikeBall.hide();
+  }
+
+  // Around the ball ---------------------------------------------------------------
+
+  /** Buttons to turn the view: there while the kick can still be lined up. */
+  private showTurn(on: boolean): void {
+    this.nudge = 0;
+    this.stage.hud.adjust(
+      on && this.setup?.turn
+        ? (d): void => {
+            this.nudge = d;
+          }
+        : null,
+    );
+  }
+
+  private showEyeButton(): void {
+    const { eyes, setup, stage } = this;
+    if (!eyes || !setup?.eye) return;
+    stage.hud.eye({ on: this.eyeOn, count: eyes.count(), price: eyes.price }, () => this.toggleEye());
+  }
+
+  private toggleEye(): void {
+    const { eyes, stage } = this;
+    if (!eyes || !this.setup?.eye) return;
+    if (!this.eyeOn && eyes.count() === 0) {
+      const missing = eyes.buy();
+      if (missing > 0) {
+        stage.audio.back();
+        stage.hud.toast(`Te faltan ${missing} monedas`, 'info', 'Cada gol y cada atajada suman', 1.4);
+        return;
+      }
+      stage.audio.coin();
+    }
+    this.eyeOn = !this.eyeOn;
+    if (this.eyeOn) stage.audio.eye();
+    else stage.audio.back();
+    this.showEyeButton();
+    this.drawEye();
+  }
+
+  /** Flies the kick as it stands and draws it whole, down to the last centimetre. */
+  private drawEye(): void {
+    const { stage, setup, aim } = this;
+    const live = this.step === 'strike' || this.start !== null || this.keyed !== null;
+    if (!setup || !this.eyeOn || !live || aim.power < MIN_POWER) {
+      stage.fx.eye.hide();
+      this.eyeKey = '';
+      return;
+    }
+    const hit = this.step === 'strike' ? this.hit : { x: 0, y: 0 };
+    const o = setup.origin();
+    const key = [aim.power, aim.az, hit.x, hit.y, setup.base(), o.x, o.z].join();
+    if (key === this.eyeKey) return;
+    this.eyeKey = key;
+    const k = launchKick(aim, hit, setup.base(), setup.stats);
+    const f = wholeFlight(o, k.v, k.w, stage.ball.wind);
+    stage.fx.eye.show(f.path, f.at);
   }
 
   // Step 1 ----------------------------------------------------------------------
@@ -123,22 +208,29 @@ export class KickControl {
     this.keyed = null;
     this.pull = null;
     this.touch = null;
+    this.gesture = null;
     stage.hud.strike(null);
-    stage.fx.dots.hide();
-    stage.fx.arrow.hide();
     stage.strikeBall.hide();
     this.setup!.onStep('aim');
+    this.showTurn(true);
+    this.showEyeButton();
+    this.drawEye();
+    this.idleArrow();
     stage.input.use({
       start: (x, y) => {
         this.start = { x, y };
+        this.dragX = x;
+        this.gesture = null;
         this.keyed = null;
+        this.aim = { power: 0, az: 0 };
         this.engage();
         return true;
       },
       move: (p) => this.onPull(p),
       end: (p) => {
         this.onPull(p);
-        this.lockAim();
+        if (this.gesture === 'turn') this.dropPull();
+        else this.lockAim();
       },
       cancel: () => this.dropPull(),
     });
@@ -162,7 +254,7 @@ export class KickControl {
       const { goal } = this;
       hud.powerGoal(goal?.power ?? null);
       hud.guide('pull', { x: w * 0.5, y }, Math.min(pullLength({ width: w, height: h }, y) * (goal ? (goal.power[0] + goal.power[1]) / 2 : 0.75), h - y - 70), !goal);
-      hud.hint(goal ? `Arrastrá hacia atrás hasta la marca verde y soltá${isTouch ? '' : ' (o usá ↑ y Espacio)'}` : 'Arrastrá hacia atrás: más lejos, más fuerte. A los costados, apuntás');
+      hud.hint(goal ? `Arrastrá hacia atrás hasta la marca verde y soltá${isTouch ? '' : ' (o usá ↑ y Espacio)'}` : 'Arrastrá hacia atrás para cargar y a los costados para apuntar');
     } else if (this.step === 'strike') {
       const b = this.ballSpot();
       const { goal } = this;
@@ -179,9 +271,11 @@ export class KickControl {
     this.start = null;
     this.keyed = null;
     this.pull = null;
+    this.gesture = null;
     this.stage.hud.power(null);
     this.stage.hud.pull(null);
-    this.stage.fx.arrow.hide();
+    this.idleArrow();
+    this.drawEye();
     if (this.coach && this.step === 'aim') this.showCoach();
   }
 
@@ -189,7 +283,20 @@ export class KickControl {
     const { start, setup, stage } = this;
     if (!start || !setup) return;
     const now = path[path.length - 1]!;
-    const far = Math.hypot(now.x - start.x, now.y - start.y) > 14;
+    const dx = now.x - start.x;
+    const dy = now.y - start.y;
+    if (setup.turn && this.gesture !== 'aim') {
+      if (!this.gesture && Math.hypot(dx, dy) < DECIDE) return;
+      // Straight to the side is looking around. Anything else is a kick.
+      this.gesture ??= Math.abs(dy) < Math.abs(dx) * 0.5 ? 'turn' : 'aim';
+      if (this.gesture === 'turn') {
+        // The world comes along with the finger.
+        setup.turn((-(now.x - this.dragX) * 0.95) / Math.min(stage.engine.width, 700));
+        this.dragX = now.x;
+        return;
+      }
+    }
+    const far = Math.hypot(dx, dy) > 14;
     // Pull or push is decided once, at the start of the gesture.
     this.pull = readPull(start, now, stage.engine, this.pull && far ? this.pull.mode : undefined);
     stage.hud.pull(start, now);
@@ -199,16 +306,23 @@ export class KickControl {
   private setAim(power: number, side: number): void {
     const { setup, stage } = this;
     if (!setup) return;
-    this.aim = { power, az: sideToAngle(side, setup.maxAz()) + tremble(power, this.clock, setup.stats) };
+    this.aim = { power, az: sideToAngle(side, setup.maxAz(side)) + tremble(power, this.clock, setup.stats) };
     stage.hud.power(power);
     this.drawArrow();
   }
 
+  /** Only in the first step: once the aim is chosen, the grass is clean again. */
   private drawArrow(): void {
     const { setup, stage, aim } = this;
     if (!setup) return;
-    if (aim.power < MIN_POWER && this.step === 'aim') stage.fx.arrow.hide();
-    else stage.fx.arrow.show(setup.origin(), setup.base() + aim.az, aim.power, setup.reach());
+    if (this.step !== 'aim') stage.fx.arrow.hide();
+    else stage.fx.arrow.show(setup.origin(), setup.base() + aim.az, aim.power < MIN_POWER ? null : aim.power);
+  }
+
+  /** Straight ahead, before anything has been pulled. */
+  private idleArrow(): void {
+    this.aim = { power: 0, az: 0 };
+    this.drawArrow();
   }
 
   private lockAim(): void {
@@ -241,6 +355,8 @@ export class KickControl {
     const { stage, setup } = this;
     if (!setup) return;
     this.step = 'strike';
+    this.showTurn(false);
+    stage.fx.arrow.hide();
     this.hit = { x: 0, y: 0 };
     this.touch = null;
     const o = setup.origin();
@@ -309,17 +425,21 @@ export class KickControl {
     const { stage, setup, hit } = this;
     if (!setup) return;
     stage.hud.aimStrike(hit, this.ballSpot().r, this.touch !== null);
-    const p0 = setup.origin();
-    const k = launchKick(this.aim, hit, setup.base(), setup.stats);
-    stage.fx.dots.show(previewPath(p0, k.v, k.w, stage.ball.wind, setup.preview(), this.path));
-    this.drawArrow();
+    this.drawEye();
   }
 
   private kick(): void {
-    const { setup, aim, hit } = this;
+    const { setup, aim, hit, stage } = this;
     if (!setup) return;
     const { onKick } = setup;
+    const eye = this.eyeOn;
+    if (eye) {
+      this.drawEye();
+      this.eyes?.spend();
+    }
     this.stop();
+    // The line stays, for everyone to see that the ball follows it.
+    if (eye) stage.fx.eye.keep();
     onKick({ ...aim }, { ...hit });
   }
 
@@ -327,9 +447,19 @@ export class KickControl {
 
   private pressKey(code: string): boolean {
     const a = actionOf(code);
-    if (this.start || this.touch) return false;
+    if (this.start || this.touch || this.step === 'off') return false;
+    if (a === 'eye') {
+      this.toggleEye();
+      return true;
+    }
     if (this.step === 'aim') {
+      if (a === 'turnLeft' || a === 'turnRight') return !!this.setup?.turn;
       if (a === 'left' || a === 'right' || a === 'up' || a === 'down') {
+        // Before the meter wakes up, the sides look around the ball.
+        if (!this.keyed && this.setup?.turn && (a === 'left' || a === 'right')) {
+          this.engage();
+          return true;
+        }
         if (!this.keyed) {
           this.keyed = { power: KEY_POWER, side: 0, hold: 0 };
           this.engage();
@@ -366,6 +496,14 @@ export class KickControl {
   /** Arrows move slowly at first and then faster, for fine and wide changes alike. */
   private walk(real: number): void {
     const { keys } = this.stage;
+    const { setup } = this;
+    if (this.step === 'aim' && setup?.turn && !this.start) {
+      const side = this.nudge || keys.axis('turnLeft', 'turnRight') || (this.keyed ? 0 : keys.axis('left', 'right'));
+      if (side) {
+        this.turning += real;
+        setup.turn(side * TURN_PACE * (0.35 + 0.65 * clamp(this.turning / 0.25)) * real);
+      } else this.turning = 0;
+    }
     const dx = keys.axis('left', 'right');
     const dy = keys.axis('down', 'up');
     this.held = dx || dy ? this.held + real : 0;
@@ -380,6 +518,7 @@ export class KickControl {
     }
   }
   private held = 0;
+  private turning = 0;
 
   /** Keeps the marks glued to a ball that moves and to a window that resizes. */
   update(real: number): void {
@@ -390,7 +529,9 @@ export class KickControl {
     this.walk(real);
     if (this.step === 'aim') {
       if (this.keyed) this.setAim(this.keyed.power, this.keyed.side);
-      else if (this.start && this.pull) this.setAim(this.pull.power, this.pull.side);
+      else if (this.start && this.pull && this.gesture !== 'turn') this.setAim(this.pull.power, this.pull.side);
+      else this.drawArrow();
+      this.drawEye();
       return;
     }
     stage.strikeBall.move(this.ballSpot());

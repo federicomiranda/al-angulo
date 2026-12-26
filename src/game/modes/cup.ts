@@ -5,7 +5,6 @@ import { ShootoutBoard } from '../../ui/widgets';
 import { bracketScreen, teamScreen } from '../../ui/screens/cup';
 import { resultScreen } from '../../ui/screens/result';
 import { CUP_PRIZES, ROUND_NAMES, createCup, cupLevel, finishRound, rivalOf, type CupState } from '../cup';
-import { BOOTS } from '../data/shop';
 import { keeperKit, rivalKit, teamById } from '../data/teams';
 import { DefendPlay, keepHint } from '../plays/defend';
 import { Podium } from '../plays/podium';
@@ -88,7 +87,6 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
   const rival = teamById(rivalOf(cup));
   const away = rivalKit(me.kit, rival);
   const level = cupLevel(cup.round, rival.rating);
-  const boots = BOOTS.find((b) => b.id === save.data.equipped.boots)!;
   const fans = [me.kit.base, me.kit.second];
   const so = new Shootout(Math.random() < 0.5 ? 'me' : 'rival');
   const board = new ShootoutBoard({ short: me.short, kit: me.kit }, { short: rival.short, kit: away });
@@ -110,7 +108,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
       shooter: heroLook(save.data, { kit: me.kit }),
       keeperKit: keeperKit(away, me.kit),
       keeperLevel: level,
-      stats: boots.stats,
+      stats: app.stats,
       fans,
       history,
     });
@@ -119,6 +117,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
       keeperKit: keeperKit(me.kit, away),
       level,
       fans,
+      reach: app.reach,
       mode: () => save.data.keeper,
     });
     shoot.setVisible(false);
@@ -135,12 +134,12 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
       shoot.setVisible(mine);
       defend.setVisible(!mine);
       if (intro) {
-        stage.hud.toast(ROUND_NAMES[cup.round]!, 'info', intro, 1.6, true);
+        stage.hud.toast(ROUND_NAMES[cup.round]!, 'info', intro, 1.6, mine ? 'mid' : 'low');
         intro = '';
       } else if (so.suddenDeath && !sudden) {
         sudden = true;
-        stage.hud.toast('Muerte súbita', 'info', 'El que erra, pierde', 1.5, true);
-      } else if (so.stake) stage.hud.toast(stakeText(mine, so.stake), 'info', '', 1.3, true);
+        stage.hud.toast('Muerte súbita', 'info', 'El que erra, pierde', 1.5, mine ? 'mid' : 'low');
+      } else if (so.stake) stage.hud.toast(stakeText(mine, so.stake), 'info', '', 1.3, mine ? 'mid' : 'low');
 
       if (mine) {
         const first = !save.data.seen.shoot;
@@ -150,11 +149,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
           if (r.at) history.push(r.at.x);
           if (history.length > 4) history.shift();
           board.update(so.kicks, null, note);
-          save.update((d) => {
-            d.seen.shoot = true;
-            if (r.outcome === 'gol') d.stats.goals++;
-            if (r.corner) d.stats.corners++;
-          });
+          return app.scored(r);
         };
         await shoot.take();
       } else {
@@ -162,10 +157,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
         defend.onOutcome = (r) => {
           so.add(r.outcome === 'gol');
           board.update(so.kicks, null, note);
-          save.update((d) => {
-            d.seen.keep = true;
-            if (r.outcome === 'atajada') d.stats.saves++;
-          });
+          return app.saved(r);
         };
         await defend.face(hint);
       }

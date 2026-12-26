@@ -22,6 +22,8 @@ export class KeeperBody {
   z = 0.35;
   /** Depth where the keeper wants to be while waiting. */
   homeZ = 0.35;
+  /** 1 for everybody: more for whoever trained their reflexes. */
+  span = 1;
 
   private t = 0;
   private dur = 0.4;
@@ -149,7 +151,7 @@ export class KeeperBody {
       const hx = tx - s * Math.sin(a) * HIP_TO_HAND;
       const hy = ty - Math.cos(a) * HIP_TO_HAND;
       this.to = {
-        x: this.from.x + clamp(hx - this.from.x, -2.45, 2.45),
+        x: this.from.x + clamp(hx - this.from.x, -2.45 * this.span, 2.45 * this.span),
         y: clamp(hy, LYING_Y, HIP_Y + 0.72),
       };
     }

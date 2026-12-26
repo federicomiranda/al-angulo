@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { v3, type V3 } from '../src/core/math';
-import { LEVELS, bestKick, bonusMet, checksFor, scoreOf, spareNeeded, starsOf } from '../src/game/data/levels';
+import { LEVELS, STAR_CLASS, STAR_PASS, STAR_SPARE, bestKick, isClassy, scoreOf, spareNeeded, starCount, starRing, starsFor } from '../src/game/data/levels';
 import { BASE_STATS, kickSpeed, launchKick, tremble, yawOf, type Strike } from '../src/input/kick';
 import { BallSim } from '../src/physics/ball';
 import { BALL_R, GOAL_H, PHYS_DT, POST_X, WALL_DIST } from '../src/physics/constants';
-import { flyTo, foresee, previewPath } from '../src/physics/solver';
+import { flyTo, foresee, wholeFlight } from '../src/physics/solver';
 
 /** Head of a wall player, standing. */
 const WALL_TOP = 1.72;
@@ -80,33 +80,45 @@ describe('the strike point', () => {
   });
 });
 
-describe('the dotted line', () => {
-  it('is the flight of the real ball, step by step, with spin, wind and bounces', () => {
-    for (const [power, strike, wind] of [
-      [0.56, { x: 0.8, y: -0.6 }, v3(4, 0, -2)],
-      [0.95, { x: -0.9, y: 0.1 }, v3(-5, 0, 3)],
-      [0.4, { x: 0.3, y: 0.9 }, still],
-    ] as [number, Strike, V3][]) {
+describe('Ojo de Halcón', () => {
+  const kicks: [number, Strike, V3][] = [
+    [0.56, { x: 0.8, y: -0.6 }, v3(4, 0, -2)],
+    [0.95, { x: -0.9, y: 0.1 }, v3(-5, 0, 3)],
+    [0.62, { x: 0.3, y: 0.9 }, still],
+    [0.78, { x: -0.6, y: -0.5 }, v3(7, 0, 4)],
+  ];
+
+  it('draws the flight of the real ball, step by step, up to the goal line', () => {
+    for (const [power, strike, wind] of kicks) {
       const from = v3(3, BALL_R, 22);
       const kick = launchKick({ power, az: 0.04 }, strike, yawOf(-3, -22));
-      const line = previewPath(from, kick.v, kick.w, wind, 21, []);
+      const line = wholeFlight(from, kick.v, kick.w, wind);
       const ball = new BallSim();
       ball.reset(from);
       ball.wind.x = wind.x;
       ball.wind.z = wind.z;
       ball.launch(kick.v, kick.w);
-      expect(line.length).toBeGreaterThan(100);
-      for (const p of line) {
+      let before = { ...ball.p };
+      for (const p of line.path) {
+        before = { ...ball.p };
         ball.step(PHYS_DT);
         expect(p).toEqual(ball.p);
       }
+      // The mark is where the ball goes through, between the last two steps.
+      expect(ball.p.z).toBeLessThanOrEqual(0);
+      expect(before.z).toBeGreaterThan(0);
+      const k = before.z / (before.z - ball.p.z);
+      expect(line.at!.x).toBeCloseTo(before.x + (ball.p.x - before.x) * k, 9);
+      expect(line.at!.y).toBeCloseTo(before.y + (ball.p.y - before.y) * k, 9);
     }
   });
 
-  it('stops where it is told to', () => {
-    const kick = launchKick({ power: 0.6, az: 0 }, { x: 0, y: -0.4 }, 0);
-    const line = previewPath(spot, kick.v, kick.w, still, 6, []);
-    expect(spot.z - line[line.length - 1]!.z).toBeCloseTo(6, 0);
+  it('gives the same answer every time, and says when the ball does not get there', () => {
+    const kick = launchKick({ power: 0.7, az: 0 }, { x: 0.5, y: -0.5 }, 0);
+    const again = (): unknown => JSON.stringify(wholeFlight(spot, kick.v, kick.w, v3(3, 0, 1)));
+    expect(again()).toBe(again());
+    const soft = launchKick({ power: 0.02, az: 0 }, { x: 0, y: 0.9 }, 0);
+    expect(wholeFlight(v3(0, BALL_R, 45), soft.v, soft.w, still).at).toBeNull();
   });
 });
 
@@ -165,11 +177,33 @@ describe('the 30 levels', () => {
     for (const l of LEVELS) {
       const kicks = Math.ceil(l.goal.n / bestKick(l));
       expect(l.kicks - kicks, l.name).toBeGreaterThanOrEqual(spareNeeded(l));
-      if (l.goal.type === 'aros' || l.bonus === 'aro') expect(l.rings?.length, l.name).toBeGreaterThan(0);
-      expect(starsOf(checksFor(l, l.goal.n, spareNeeded(l), true))).toBe(3);
-      expect(starsOf(checksFor(l, l.goal.n, 0, false))).toBe(1);
-      expect(starsOf(checksFor(l, l.goal.n - 1, 5, true))).toBe(0);
+      if (l.goal.type === 'aros') expect(l.rings?.length, l.name).toBeGreaterThan(0);
+      expect(starsFor(l, l.goal.n, 0, false)).toBe(STAR_PASS);
+      expect(starsFor(l, l.goal.n, spareNeeded(l) - 1, true)).toBe(STAR_PASS | STAR_CLASS);
+      expect(starsFor(l, l.goal.n, spareNeeded(l), false)).toBe(STAR_PASS | STAR_SPARE);
+      expect(starCount(starsFor(l, l.goal.n, spareNeeded(l), true))).toBe(3);
+      expect(starsFor(l, l.goal.n - 1, 5, true)).toBe(0);
     }
+  });
+
+  it('gives the third star for a bonus ring in the corner or an excellent goal', () => {
+    LEVELS.forEach((l, i) => {
+      const ring = starRing(i);
+      if (!ring) {
+        // Only where both corners are already taken.
+        expect(l.rings?.length, l.name).toBeGreaterThanOrEqual(2);
+        return;
+      }
+      expect(ring.star).toBe(true);
+      expect(Math.abs(ring.x) + ring.r, l.name).toBeLessThan(POST_X);
+      expect(ring.y + ring.r, l.name).toBeLessThan(GOAL_H);
+      for (const r of l.rings ?? []) expect(Math.hypot(r.x - ring.x, r.y - ring.y), l.name).toBeGreaterThan(r.r + ring.r);
+    });
+    expect(LEVELS.filter((_, i) => starRing(i)).length).toBeGreaterThan(20);
+    expect(isClassy({ outcome: 'gol', star: true, feats: [] })).toBe(true);
+    expect(isClassy({ outcome: 'gol', star: false, feats: ['palo'] })).toBe(true);
+    expect(isClassy({ outcome: 'gol', star: false, feats: [] })).toBe(false);
+    expect(isClassy({ outcome: 'palo', star: true, feats: ['palo'] })).toBe(false);
   });
 
   it('counts each kind of goal by its own rule', () => {
@@ -183,7 +217,6 @@ describe('the 30 levels', () => {
     expect(scoreOf(by('roscas'), { ...goal, curl: -0.6 })).toBe(1);
     expect(scoreOf(by('aros'), goal)).toBe(0);
     expect(scoreOf(by('puntos'), { ...goal, ring: 100, corner: true })).toBe(250);
-    expect(bonusMet('bombazo', { ...goal, power: 0.95 })).toBe(true);
-    expect(bonusMet('bombazo', { ...goal, power: 0.95, outcome: 'atajada' })).toBe(false);
+    expect(scoreOf(by('goles'), { ...goal, outcome: 'atajada' })).toBe(0);
   });
 });

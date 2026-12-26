@@ -1,24 +1,38 @@
 import type { App } from '../../app';
-import { DIVISIONS } from '../../game/career';
-import { BALLS, BOOTS, KITS, STADIUM_ITEMS, lockerKit, type BallItem, type BootItem, type KitItem, type StadiumItem } from '../../game/data/shop';
+import { GOALS } from '../../game/data/goals';
+import { LEVELS } from '../../game/data/levels';
+import { BALLS, BOOTS, EYE_PACK, EYE_PRICE, KITS, STADIUM_ITEMS, lockerKit, type BallItem, type BootItem, type KitItem, type StadiumItem } from '../../game/data/shop';
+import { FEATS, FEAT_IDS } from '../../game/feats';
 import type { Slot } from '../../game/save';
+import { SKILLS, SKILL_MAX, SKILL_PRICES } from '../../game/skills';
+import { ballIcon } from '../../world/ballSkin';
 import { stadiumById } from '../../world/themes';
-import { button, h, icon } from '../dom';
+import { button, h, icon, type ICONS } from '../dom';
 import { coins, jersey } from '../widgets';
+import { medal } from './daily';
 
 type AnyItem = KitItem | BootItem | BallItem | StadiumItem;
-const TABS: { slot: Slot; label: string; items: readonly AnyItem[] }[] = [
-  { slot: 'kit', label: 'Camisetas', items: KITS },
-  { slot: 'boots', label: 'Botines', items: BOOTS },
-  { slot: 'ball', label: 'Pelotas', items: BALLS },
-  { slot: 'stadium', label: 'Canchas', items: STADIUM_ITEMS },
+interface Rack {
+  slot: Slot;
+  label: string;
+  icon: keyof typeof ICONS;
+  items: readonly AnyItem[];
+}
+const RACKS: readonly Rack[] = [
+  { slot: 'kit', label: 'Casacas', icon: 'shirt', items: KITS },
+  { slot: 'boots', label: 'Botines', icon: 'boot', items: BOOTS },
+  { slot: 'ball', label: 'Pelotas', icon: 'ball', items: BALLS },
+  { slot: 'stadium', label: 'Canchas', icon: 'pitch', items: STADIUM_ITEMS },
+];
+type Tab = 'mejoras' | Slot | 'vitrina';
+const TABS: readonly { id: Tab; label: string; icon: keyof typeof ICONS }[] = [
+  { id: 'mejoras', label: 'Mejoras', icon: 'bolt' },
+  ...RACKS.map((r) => ({ id: r.slot, label: r.label, icon: r.icon })),
+  { id: 'vitrina', label: 'Vitrina', icon: 'cup' },
 ];
 
 const bootSvg = (color: string): string =>
   `<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M8 8h16c2 9 8 13 18 14 10 1 16 5 16 12v3H8z" fill="${color}" stroke="#1d2f38" stroke-width="4" stroke-linejoin="round"/><path d="M8 37h50" stroke="#fff" stroke-width="5"/><path d="M27 17l6-4M33 21l6-4" stroke="#1d2f38" stroke-width="3.5" stroke-linecap="round"/><path d="M14 42v3M26 42v3M42 42v3M53 42v3" stroke="#1d2f38" stroke-width="4" stroke-linecap="round"/></svg>`;
-
-const ballSvg = (b: BallItem): string =>
-  `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="${b.design.base}" stroke="#1d2f38" stroke-width="4"/><path d="M24 15l8 6-3 9H19l-3-9z" fill="${b.design.mark}"/><path d="M24 15V6M32 21l9-3M29 30l5 8M19 30l-5 8M16 21l-9-3" stroke="${b.design.style === 'classic' ? b.design.mark : b.design.extra}" stroke-width="3"/></svg>`;
 
 const stadiumSvg = (id: string): string => {
   const s = stadiumById(id);
@@ -29,7 +43,7 @@ const stadiumSvg = (id: string): string => {
 function thumb(slot: Slot, it: AnyItem, team: string): HTMLElement {
   if (slot === 'kit') return jersey(lockerKit(it.id, team), 'big', 10);
   if (slot === 'boots') return h('span.thumb', { html: bootSvg((it as BootItem).color) });
-  if (slot === 'ball') return h('span.thumb', { html: ballSvg(it as BallItem) });
+  if (slot === 'ball') return h('span.thumb', h('img', { src: ballIcon((it as BallItem).design), alt: '', draggable: 'false' }));
   return h('span.thumb', { html: stadiumSvg(it.id) });
 }
 
@@ -41,45 +55,45 @@ function perks(it: BootItem): string {
   };
   pct(s.power, 'potencia');
   pct(s.curl, 'comba');
-  pct(s.precision, 'precisión');
+  pct(s.precision, 'control');
   return parts.join(', ');
 }
 
-/** Locker room. The hero on the pitch wears whatever is being looked at. */
+/** Locker room: training, clothes and trophies. The hero on the pitch wears whatever is being looked at. */
 export function lockerScreen(app: App): Promise<void> {
   const { save, stage } = app;
   app.toMenu('shop');
   return app.ask<void>((done) => {
-    let tab = TABS[0]!;
-    let selected = save.data.equipped.kit;
+    let tab: Tab = 'mejoras';
+    let selected = '';
     const purse = h('span');
-    const list = h('div.items', { role: 'listbox', 'aria-label': 'Artículos' });
-    const detail = h('div.item-detail');
+    const body = h('div.locker-body');
     const tabs = h(
-      'div.tabs',
+      'div.tabs.icon-tabs',
       { role: 'tablist' },
       ...TABS.map((t) =>
-        button(t.label, {
+        button([icon(t.icon), t.label], {
           cls: 'tab',
           onTap: () => {
             stage.audio.tick();
             restore();
-            tab = t;
-            selected = save.data.equipped[t.slot];
-            render();
+            tab = t.id;
+            if (tab !== 'mejoras' && tab !== 'vitrina') selected = save.data.equipped[tab];
+            render(true);
           },
         }),
       ),
     );
 
     /** Shows the item on the pitch without buying it. */
-    const preview = (): void => {
-      if (tab.slot === 'kit' || tab.slot === 'boots') app.menu.dress({ ...save.data, equipped: { ...save.data.equipped, [tab.slot]: selected } });
-      else if (tab.slot === 'ball') stage.setBall(selected);
-      else if (stage.stadium.spec.id !== selected) void app.wipe(() => {
-        stage.setStadium(selected);
-        app.menu.enter(save.data, 'shop', 0);
-      });
+    const preview = (slot: Slot): void => {
+      if (slot === 'kit' || slot === 'boots') app.menu.dress({ ...save.data, equipped: { ...save.data.equipped, [slot]: selected } });
+      else if (slot === 'ball') stage.setBall(selected);
+      else if (stage.stadium.spec.id !== selected)
+        void app.wipe(() => {
+          stage.setStadium(selected);
+          app.menu.enter(save.data, 'shop', 0);
+        });
     };
     const restore = (): void => {
       app.menu.dress(save.data);
@@ -89,83 +103,164 @@ export function lockerScreen(app: App): Promise<void> {
         app.menu.enter(save.data, 'shop', 0);
       }
     };
-
-    const render = (): void => {
-      purse.replaceChildren(coins(save.data.coins));
-      [...tabs.children].forEach((el, i) => {
-        const on = TABS[i] === tab;
-        el.classList.toggle('on', on);
-        el.setAttribute('role', 'tab');
-        el.setAttribute('aria-selected', String(on));
+    const party = (): void => {
+      stage.audio.coin();
+      stage.fx.particles.confetti({ x: 0, y: 0.4, z: 14.5 }, { x: 0, y: 7, z: 0.5 }, 60);
+    };
+    const pay = (price: number, change: (d: typeof save.data) => void): void => {
+      save.update((d) => {
+        d.coins -= price;
+        change(d);
       });
-      const owned = save.data.owned[tab.slot];
-      const equipped = save.data.equipped[tab.slot];
-      const scroll = list.scrollLeft;
-      list.replaceChildren(
-        ...tab.items.map((it) => {
-          const mine = owned.includes(it.id);
-          const locked = !mine && it.division > save.division;
-          const b = button(
-            [thumb(tab.slot, it, save.data.team), h('small', it.name), mine ? (it.id === equipped ? h('span.tag.on', icon('check')) : null) : locked ? h('span.tag', icon('lock')) : h('span.price', it.price)],
-            {
-              cls: `item${it.id === selected ? ' on' : ''}${locked ? ' locked' : ''}`,
-              onTap: () => {
-                stage.audio.tick();
-                selected = it.id;
-                preview();
-                render();
-              },
-            },
+      party();
+      render();
+    };
+    /** Price tag that buys, or says how far it still is. */
+    const buy = (price: number, onBuy: () => void, aria: string): HTMLElement =>
+      button([icon('coin'), String(price)], { cls: `buy ${save.data.coins >= price ? 'sol' : 'paper'}`, disabled: save.data.coins < price, aria, onTap: onBuy });
+
+    const training = (): HTMLElement =>
+      h(
+        'div.training',
+        ...SKILLS.map((s) => {
+          const level = save.data.skills[s.id];
+          const full = level >= SKILL_MAX;
+          return h(
+            'div.skill',
+            h('div.skill-text', h('strong', s.name), h('span', level ? s.gain(level) : s.blurb), h('span.pips', { 'aria-label': `Nivel ${level} de ${SKILL_MAX}` }, ...Array.from({ length: SKILL_MAX }, (_, i) => h('i', { class: i < level ? 'on' : '' })))),
+            full
+              ? h('span.skill-max', icon('check'), 'Al máximo')
+              : buy(
+                  SKILL_PRICES[level]!,
+                  () =>
+                    pay(SKILL_PRICES[level]!, (d) => {
+                      d.skills[s.id]++;
+                    }),
+                  `Subir ${s.name} por ${SKILL_PRICES[level]!} monedas`,
+                ),
           );
+        }),
+        h(
+          'div.skill.eyes',
+          h('div.skill-text', h('strong', icon('eye'), 'Ojo de Halcón', h('b', `×${save.data.eyes}`)), h('span', 'Dibuja el vuelo completo de un tiro, hasta el arco.')),
+          h(
+            'div.eye-shop',
+            ...[
+              { n: 1, price: EYE_PRICE },
+              { n: EYE_PACK.n, price: EYE_PACK.price },
+            ].map(({ n, price }) =>
+              h(
+                'label',
+                h('small', n === 1 ? 'Uno' : `Pack de ${n}`),
+                buy(
+                  price,
+                  () =>
+                    pay(price, (d) => {
+                      d.eyes += n;
+                    }),
+                  `Comprar ${n} por ${price} monedas`,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+    const cabinet = (): HTMLElement => {
+      const { data } = save;
+      const { daily } = data;
+      const cup = (n: number, what: string, ic: keyof typeof ICONS, cls = ''): HTMLElement => h('div', { class: `trophy ${cls} ${n ? 'on' : ''}`.trim() }, icon(ic), h('b', n.toLocaleString('es-AR')), h('small', what));
+      return h(
+        'div.cabinet',
+        h('div.trophies', cup(data.cups, data.cups === 1 ? 'Copa' : 'Copas', 'cup', 'gold'), cup(data.career?.titles ?? 0, 'Títulos de carrera', 'medal', 'gold'), cup(save.stars, `de ${LEVELS.length * 3} estrellas`, 'star', 'gold')),
+        h('h3', 'Récords'),
+        h('div.trophies', cup(data.survival.best, 'Muerte Súbita', 'bolt', 'hot'), cup(data.streak, 'Mejor racha', 'flame', 'hot'), cup(daily.best, 'Días seguidos', 'calendar', 'hot')),
+        h('h3', 'Goles históricos', h('small', `${daily.won.length} de ${GOALS.length}`)),
+        h('div.medals', ...(['oro', 'plata', 'bronce'] as const).map((m) => h('span', medal(m), h('b', daily.medals[m])))),
+        h('h3', 'Excelencias'),
+        h('ul.feat-list', ...FEAT_IDS.map((f) => h('li', { class: data.feats[f] ? 'on' : '' }, h('b', data.feats[f]), h('span', h('strong', `${FEATS[f].name} ×${FEATS[f].mult}`), FEATS[f].how)))),
+        h('p.fine', `${data.stats.goals} goles y ${data.stats.saves} atajadas en total`),
+      );
+    };
+
+    const rack = (r: Rack): HTMLElement[] => {
+      const owned = save.data.owned[r.slot];
+      const equipped = save.data.equipped[r.slot];
+      const isLocked = (it: AnyItem): boolean => !owned.includes(it.id) && it.stars > save.stars;
+      const list = h(
+        'div.items',
+        { role: 'listbox', 'aria-label': r.label },
+        ...r.items.map((it) => {
+          const mine = owned.includes(it.id);
+          const tag = mine ? (it.id === equipped ? h('span.tag.on', icon('check')) : null) : isLocked(it) ? h('span.tag', icon('star'), it.stars) : h('span.price', it.price);
+          const b = button([thumb(r.slot, it, save.data.team), h('small', it.name), tag], {
+            cls: `item${it.id === selected ? ' on' : ''}${isLocked(it) ? ' locked' : ''}`,
+            onTap: () => {
+              stage.audio.tick();
+              selected = it.id;
+              preview(r.slot);
+              render();
+            },
+          });
           b.setAttribute('role', 'option');
           b.setAttribute('aria-selected', String(it.id === selected));
           return b;
         }),
       );
-      list.scrollLeft = scroll;
-
-      const it = tab.items.find((x) => x.id === selected)!;
-      const mine = owned.includes(it.id);
-      const locked = !mine && it.division > save.division;
-      const extra = tab.slot === 'boots' ? perks(it as BootItem) : '';
+      const it = r.items.find((x) => x.id === selected) ?? r.items[0]!;
+      const extra = r.slot === 'boots' ? perks(it as BootItem) : '';
+      const short = it.price - save.data.coins;
+      const missing = it.stars - save.stars;
       let action: HTMLElement;
-      if (mine && it.id === equipped) action = button('En uso', { cls: 'paper wide', disabled: true, onTap: () => {} });
-      else if (mine)
-        action = button('Usar', {
-          cls: 'pasto wide',
-          onTap: () => {
-            save.update((d) => {
-              d.equipped[tab.slot] = it.id;
-            });
-            stage.audio.tap();
-            preview();
-            render();
-          },
-        });
-      else if (locked) action = h('p.locked-note', icon('lock'), `Se abre al llegar a ${DIVISIONS[it.division]!.name} en la carrera`);
-      else {
-        const short = it.price - save.data.coins;
+      if (owned.includes(it.id))
         action =
-          short > 0
-            ? h('p.locked-note', icon('coin'), `Te faltan ${short} monedas`)
-            : button(['Comprar por ', coins(it.price)], {
-                cls: 'sol wide',
+          it.id === equipped
+            ? button('En uso', { cls: 'paper wide', disabled: true, onTap: () => {} })
+            : button('Usar', {
+                cls: 'pasto wide',
                 onTap: () => {
                   save.update((d) => {
-                    d.coins -= it.price;
-                    d.owned[tab.slot].push(it.id);
-                    d.equipped[tab.slot] = it.id;
+                    d.equipped[r.slot] = it.id;
                   });
-                  stage.audio.coin();
-                  stage.fx.particles.confetti({ x: 0, y: 0.4, z: 14.5 }, { x: 0, y: 7, z: 0.5 }, 60);
-                  preview();
+                  stage.audio.tap();
+                  preview(r.slot);
                   render();
                 },
               });
-      }
-      detail.replaceChildren(h('div.item-info', h('strong', it.name), h('span', extra || it.blurb)), action);
+      else if (isLocked(it)) action = h('p.locked-note', icon('lock'), `Te ${missing === 1 ? 'falta 1 estrella' : `faltan ${missing} estrellas`} de Tiros Libres`);
+      else if (short > 0) action = h('p.locked-note', icon('coin'), `Te ${short === 1 ? 'falta 1 moneda' : `faltan ${short} monedas`}`);
+      else
+        action = button(['Comprar por ', coins(it.price)], {
+          cls: 'sol wide',
+          onTap: () => {
+            pay(it.price, (d) => {
+              d.owned[r.slot].push(it.id);
+              d.equipped[r.slot] = it.id;
+            });
+            preview(r.slot);
+          },
+        });
+      return [list, h('div.item-detail', h('div.item-info', h('strong', it.name), h('span', extra || it.blurb)), action)];
     };
-    render();
+
+    const render = (fresh = false): void => {
+      purse.replaceChildren(coins(save.data.coins));
+      [...tabs.children].forEach((el, i) => {
+        const on = TABS[i]!.id === tab;
+        el.classList.toggle('on', on);
+        el.setAttribute('role', 'tab');
+        el.setAttribute('aria-selected', String(on));
+      });
+      const old = body.querySelector('.items');
+      const [x, y] = fresh ? [0, 0] : [old?.scrollLeft ?? 0, body.scrollTop];
+      const r = RACKS.find((k) => k.slot === tab);
+      body.replaceChildren(...(r ? rack(r) : [tab === 'mejoras' ? training() : cabinet()]));
+      const list = body.querySelector('.items');
+      if (list) list.scrollLeft = x;
+      body.scrollTop = y;
+      if (fresh && list) list.querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    };
+    render(true);
 
     return h(
       'div.locker',
@@ -184,7 +279,7 @@ export function lockerScreen(app: App): Promise<void> {
         h('span.grow'),
         purse,
       ),
-      h('section.sheet', tabs, list, detail),
+      h('section.sheet', tabs, body),
     );
   });
 }

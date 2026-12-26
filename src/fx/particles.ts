@@ -16,8 +16,10 @@ import {
 } from 'three';
 import { pick, range, type V3 } from '../core/math';
 import { AimArrow } from './aimArrow';
+import { HawkEye } from './hawkEye';
 
 const MAX = 520;
+const FIRE = ['#ffdf5a', '#ffb02e', '#ff7a1f', '#ff4a1f', '#e02a12'];
 const PARTY = ['#ff4d4d', '#ffd02e', '#39b6ff', '#5fd45f', '#ff7fc0', '#ffffff', '#9b6bff'];
 
 /** One instanced pool of little blocks for confetti, turf and sparks. */
@@ -97,6 +99,13 @@ export class Particles {
     }
   }
 
+  /** Little blocks of fire that stay behind and rise. */
+  flame(at: V3, n = 2): void {
+    for (let i = 0; i < n; i++) {
+      this.spawn(at.x + range(-0.09, 0.09), at.y + range(-0.09, 0.09), at.z + range(-0.05, 0.12), range(-0.5, 0.5), range(0.2, 1.3), range(-0.4, 0.6), range(0.07, 0.15), range(0.07, 0.15), range(0.22, 0.5), 1.5, -2.6, pick(FIRE));
+    }
+  }
+
   update(dt: number): void {
     if (this.alive <= 0) return;
     this.alive -= dt;
@@ -139,6 +148,7 @@ export class Trail {
   private readonly view = new Vector3();
   private readonly side = new Vector3();
   private strength = 0;
+  private width = 0.12;
   private emitting = false;
   private color = new Color('#ffffff');
 
@@ -155,11 +165,17 @@ export class Trail {
     this.mesh.renderOrder = 3;
   }
 
-  start(strength: number, color = '#ffffff'): void {
+  start(strength: number, color = '#ffffff', width = 0.12): void {
     this.pts.length = 0;
-    this.strength = strength;
     this.emitting = true;
+    this.tint(strength, color, width);
+  }
+
+  /** Changes the whole ribbon at once, in the middle of a flight. */
+  tint(strength: number, color: string, width = 0.12): void {
+    this.strength = strength;
     this.color.set(color);
+    this.width = width;
   }
 
   stop(): void {
@@ -190,9 +206,9 @@ export class Trail {
       this.view.subVectors(camera.position, a).normalize();
       this.side.crossVectors(this.dir, this.view).normalize();
       const k = 1 - i / (n - 1);
-      const w = 0.12 * Math.max(0, k);
+      const w = this.width * Math.max(0, k);
       this.pos.set([a.x + this.side.x * w, a.y + this.side.y * w, a.z + this.side.z * w, a.x - this.side.x * w, a.y - this.side.y * w, a.z - this.side.z * w], i * 6);
-      const alpha = i < n ? Math.max(0, k) * k * 0.6 * this.strength : 0;
+      const alpha = i < n ? Math.min(1, Math.max(0, k) * k * 0.6 * this.strength) : 0;
       const { r, g, b: bl } = this.color;
       this.col.set([r, g, bl, alpha, r, g, bl, alpha], i * 8);
     }
@@ -201,56 +217,14 @@ export class Trail {
   }
 }
 
-const DOTS = 26;
-/** Metres between two marks. */
-const DOT_GAP = 0.62;
-
-/** Little cubes along the first metres of the flight, never the landing spot. */
-export class PreviewDots {
-  readonly mesh: InstancedMesh<BoxGeometry, MeshBasicMaterial>;
-  private readonly o = new Object3D();
-  constructor() {
-    this.mesh = new InstancedMesh(new BoxGeometry(0.105, 0.105, 0.105), new MeshBasicMaterial({ color: '#fff3b8', transparent: true, opacity: 0.96, fog: false, toneMapped: false }), DOTS);
-    this.mesh.frustumCulled = false;
-    this.mesh.visible = false;
-  }
-
-  show(path: readonly V3[]): void {
-    const last = path[path.length - 1];
-    if (!last) return;
-    let far = 0;
-    for (let i = 1; i < path.length; i++) far += Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.y - path[i - 1]!.y, path[i]!.z - path[i - 1]!.z);
-    const n = Math.max(4, Math.min(DOTS, Math.round(far / DOT_GAP)));
-    let walked = 0;
-    let k = 0;
-    for (let i = 1; i < path.length && k < n; i++) {
-      const p = path[i]!;
-      const q = path[i - 1]!;
-      walked += Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
-      if (walked < (far * (k + 1)) / n - 1e-6) continue;
-      this.o.position.set(p.x, Math.max(0.09, p.y), p.z);
-      this.o.scale.setScalar(1.2 - (k / n) * 0.55);
-      this.o.updateMatrix();
-      this.mesh.setMatrixAt(k++, this.o.matrix);
-    }
-    this.mesh.count = k;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.visible = true;
-  }
-
-  hide(): void {
-    this.mesh.visible = false;
-  }
-}
-
 /** Convenience holder so the stage adds everything in one go. */
 export class Effects {
   readonly group = new Group();
   readonly particles = new Particles();
   readonly trail = new Trail();
-  readonly dots = new PreviewDots();
+  readonly eye = new HawkEye();
   readonly arrow = new AimArrow();
   constructor() {
-    this.group.add(this.particles.mesh, this.trail.mesh, this.dots.mesh, this.arrow.group);
+    this.group.add(this.particles.mesh, this.trail.mesh, this.eye.group, this.arrow.group);
   }
 }

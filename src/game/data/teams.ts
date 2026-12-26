@@ -9,6 +9,8 @@ export type Pattern =
   | 'checks'
   | 'chevron'
   | 'rays'
+  | 'scales'
+  | 'tape'
   | 'flag';
 
 export interface Kit {
@@ -20,7 +22,7 @@ export interface Kit {
   number: string;
   /** Collar, cuffs and the turnover of the socks. */
   trim: string;
-  /** Three thin ribbons across the chest, for the `flag` pattern. */
+  /** Three ribbons across the chest: `flag` bends them, `tape` lays them flat. */
   ribbons?: readonly [string, string, string];
 }
 

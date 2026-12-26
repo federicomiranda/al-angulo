@@ -199,12 +199,19 @@ describe('save', () => {
   it('survives garbage and unknown items', () => {
     expect(sanitize(null)).toEqual(fresh());
     expect(sanitize('x')).toEqual(fresh());
-    const s = sanitize({ v: 1, coins: -5, owned: { kit: ['nope', 'dorada'] }, equipped: { kit: 'dorada', ball: 'oro' }, levels: [{ stars: 2 }] });
+    const s = sanitize({ v: 1, coins: -5, owned: { kit: ['nope', 'dorada'] }, equipped: { kit: 'dorada', ball: 'oro' }, levels: [{ stars: 2 }, { mask: 6 }, { mask: 5, best: 3 }], skills: { rosca: 99 }, eyes: -4, feats: { palo: 2.7 }, daily: { won: ['nada'], streak: 'x' } });
     expect(s.coins).toBe(0);
     expect(s.owned.kit).toEqual(['debut', 'dorada']);
     expect(s.equipped.kit).toBe('dorada');
     expect(s.equipped.ball).toBe('clasica');
-    expect(s.levels[0]).toEqual({ stars: 2, best: 0 });
+    expect(s.levels[0]).toEqual({ mask: 3, best: 0 });
+    // Stars without passing the level are not worth anything.
+    expect(s.levels[1]!.mask).toBe(0);
+    expect(s.levels[2]).toEqual({ mask: 5, best: 3 });
+    expect(s.skills).toEqual({ potencia: 0, rosca: 5, control: 0, reflejos: 0 });
+    expect(s.eyes).toBe(0);
+    expect(s.feats.palo).toBe(2);
+    expect(s.daily).toEqual(fresh().daily);
     expect(s.levels).toHaveLength(LEVELS.length);
   });
 
@@ -220,10 +227,19 @@ describe('save', () => {
     };
     const s = sanitize(old);
     expect(s).toMatchObject({ coins: 340, cups: 2, team: 'arg', cup: null });
-    expect(s.levels.filter((l) => l.stars === 3)).toHaveLength(12);
+    expect(s.levels.filter((l) => l.mask === 7)).toHaveLength(12);
     expect(s.levels).toHaveLength(30);
     expect(s.career).toMatchObject({ division: 2, best: 2, season: 4, round: 0, rep: 210, titles: 1 });
     expect(TEAMS.map((t) => t.id)).toContain(s.career!.team);
+  });
+
+  it('gives everything new to whoever comes back, and keeps what they were wearing', () => {
+    const s = sanitize({ v: 1, coins: 50, owned: { stadium: ['sol', 'noche'], ball: ['clasica'] }, equipped: { stadium: 'noche' } });
+    expect(s.equipped.stadium).toBe('noche');
+    expect(s.owned.stadium).toEqual(['potrero', 'sol', 'noche']);
+    expect(s.eyes).toBe(fresh().eyes);
+    expect(s.survival.best).toBe(0);
+    expect(sanitize(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
 
   it('brings back a career in progress exactly as it was', () => {
