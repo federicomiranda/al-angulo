@@ -1,11 +1,12 @@
 import type { App } from '../../app';
-import { LEVELS, type LevelSpec } from '../../game/data/levels';
+import { LEVELS, bonusText, goalText, spareText } from '../../game/data/levels';
 import { button, h, icon } from '../dom';
 import { stars } from '../widgets';
 import { backBar } from './result';
 
-export const goalText = (l: LevelSpec): string =>
-  l.goal.type === 'goles' ? `Meté ${l.goal.n} goles en ${l.kicks} tiros` : `Sumá ${l.goal.n} puntos en ${l.kicks} tiros`;
+/** One line per star, ticked or not. */
+export const checklist = (rows: readonly [boolean | null, string][]): HTMLElement =>
+  h('ul.checks', ...rows.map(([ok, text]) => h('li', { class: ok ? 'ok' : '' }, icon('star', ok === false ? '' : 'on'), text)));
 
 export function levelsScreen(app: App): Promise<number | null> {
   const { levels } = app.save.data;
@@ -37,7 +38,7 @@ export function levelsScreen(app: App): Promise<number | null> {
 export function levelIntro(app: App, i: number): Promise<boolean> {
   const l = LEVELS[i]!;
   const facts: [string, string][] = [['Distancia', `${Math.round(Math.hypot(l.x, l.z))} m`]];
-  if (l.wall) facts.push(['Barrera', `${l.wall.count}${l.wall.jump ? ', saltan' : ''}`]);
+  if (l.wall) facts.push(['Barrera', `${l.wall.count}${l.wall.gap ? ', partida' : l.wall.jump >= 0.15 ? ', saltan' : ''}${l.wall.lying ? ' y uno acostado' : ''}`]);
   if (l.wind) facts.push(['Viento', `${Math.round(Math.hypot(l.wind.x, l.wind.z) * 3.6)} km/h`]);
   if (l.rings) facts.push(['Aros', `+${Math.max(...l.rings.map((r) => r.points))}`]);
   return app.ask<boolean>((done) =>
@@ -46,7 +47,8 @@ export function levelIntro(app: App, i: number): Promise<boolean> {
       { role: 'dialog', 'aria-label': l.name },
       h(
         'div.card',
-        h('div.level-head', h('b.level-number', i + 1), h('div', h('h2', l.name), h('p.objective', goalText(l)))),
+        h('div.level-head', h('b.level-number', i + 1), h('h2', l.name)),
+        checklist([[null, goalText(l)], [null, bonusText(l)], [null, spareText(l)]]),
         h('div.facts', ...facts.map(([k, v]) => h('span', h('small', k), h('b', v)))),
         h('p', l.tip),
         h(

@@ -66,8 +66,17 @@ export class KeeperBody {
     this.from = { x: this.x, y: this.y };
     this.setTarget(tx, ty);
     this.toy.mood = 'open';
-    const clip = this.kind === 'low' ? 'smother' : ty < 1.35 && this.kind === 'up' ? 'chest' : 'diveHigh';
+    const up = ty < 1.35 ? 'chest' : 'diveUp';
+    const clip = this.kind === 'low' ? 'smother' : this.kind === 'up' ? up : tx > this.from.x ? 'diveL' : 'diveR';
     this.toy.play(clip, { stiffness: 26 });
+  }
+
+  /** Cancels a take-off that has barely started, so the next dive can go elsewhere. */
+  redirect(): void {
+    if (this.state !== 'dive') return;
+    this.state = 'ready';
+    this.y = READY_Y;
+    this.tilt = this.tiltTo = 0;
   }
 
   /** Small correction in mid-air, limited by what the legs already decided. */
@@ -216,6 +225,8 @@ export class KeeperBody {
 export interface KeeperSkill {
   /** Seconds until the keeper starts moving. */
   reaction: number;
+  /** Seconds before the ball arrives when the dive starts. */
+  commit: number;
   /** Hip speed in m/s. */
   speed: number;
   /** Reading error in metres. */
@@ -233,6 +244,7 @@ export function keeperSkill(level: number): KeeperSkill {
   const k = clamp(level);
   return {
     reaction: lerp(0.4, 0.17, k),
+    commit: lerp(0.35, 0.52, k),
     speed: lerp(3.5, 6.2, k),
     error: lerp(0.72, 0.13, k),
     readCurve: lerp(0.12, 0.86, k),

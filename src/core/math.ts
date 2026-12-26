@@ -22,7 +22,6 @@ export const smooth = (t: number): number => {
   return c * c * (3 - 2 * c);
 };
 export const smoothstep = (a: number, b: number, v: number): number => smooth(invLerp(a, b, v));
-export const easeOut = (t: number): number => 1 - Math.pow(1 - clamp(t), 3);
 /** Exponential smoothing that behaves the same at any frame rate. */
 export const damp = (a: number, b: number, lambda: number, dt: number): number =>
   lerp(a, b, 1 - Math.exp(-lambda * dt));

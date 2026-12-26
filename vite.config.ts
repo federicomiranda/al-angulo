@@ -17,9 +17,9 @@ export default defineConfig({
       },
       manifest: {
         id: './',
-        name: 'Golazo Party',
-        short_name: 'Golazo Party',
-        description: 'Penales, tiros libres y jugadas clave en 3D. Deslizá, dale rosca y clavala al ángulo.',
+        name: 'Al Ángulo',
+        short_name: 'Al Ángulo',
+        description: 'Penales, tiros libres y jugadas clave en 3D. Apuntá, elegí dónde pegarle y clavala al ángulo.',
         lang: 'es-AR',
         dir: 'ltr',
         start_url: './',
@@ -27,8 +27,8 @@ export default defineConfig({
         display: 'fullscreen',
         display_override: ['fullscreen', 'standalone'],
         orientation: 'any',
-        background_color: '#74c9fb',
-        theme_color: '#2f9bf0',
+        background_color: '#9ccbe6',
+        theme_color: '#4f97cf',
         categories: ['games', 'sports'],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },

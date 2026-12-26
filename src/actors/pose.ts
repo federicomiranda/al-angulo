@@ -1,4 +1,5 @@
 import { lerp, smooth, TAU } from '../core/math';
+import type { KickStyle } from '../input/kick';
 
 export const JOINTS = [
   'hips',
@@ -16,7 +17,7 @@ export const JOINTS = [
   'footR',
 ] as const;
 export type Joint = (typeof JOINTS)[number];
-type E = readonly [number, number, number];
+export type E = readonly [number, number, number];
 
 /** Joint angles in radians. `up` and `fwd` move the hips in metres. */
 export type Pose = Partial<Record<Joint, E>> & { up?: number; fwd?: number };
@@ -25,18 +26,22 @@ export type Pose = Partial<Record<Joint, E>> & { up?: number; fwd?: number };
  * Conventions, with the character looking at +z and L on its own left (+x):
  * legs and arms swing forward with negative x; knees fold with positive x;
  * elbows fold with negative x; the spine leans forward with positive x;
- * the left arm opens with positive z and the right one with negative z.
+ * the left arm opens with positive z and the right one with negative z;
+ * toes point down with positive x, and turn outwards with y away from the body.
+ * A foot is flat when hips + leg + shin + foot add up to zero in x.
  */
 export const REST: Pose = {
-  armL: [0.05, 0, 0.26],
-  armR: [0.05, 0, -0.26],
-  foreL: [-0.4, 0, 0],
-  foreR: [-0.4, 0, 0],
+  armL: [0.04, 0, 0.13],
+  armR: [0.04, 0, -0.13],
+  foreL: [-0.42, 0, -0.08],
+  foreR: [-0.42, 0, 0.08],
 };
 
 export interface Clip {
   dur: number;
   loop?: boolean;
+  /** Keeps the lowest sole on the grass; `up` lifts the body from there. */
+  plant?: boolean;
   sample: (t: number) => Pose;
 }
 
@@ -71,10 +76,10 @@ export function mirror(p: Pose): Pose {
   return out;
 }
 
-function keys(dur: number, frames: [number, Pose][], loop = false): Clip {
+function keys(dur: number, frames: [number, Pose][], plant = false): Clip {
   return {
     dur,
-    loop,
+    plant,
     sample: (t) => {
       let i = 0;
       while (i < frames.length - 1 && t >= frames[i + 1]![0]) i++;
@@ -85,148 +90,420 @@ function keys(dur: number, frames: [number, Pose][], loop = false): Clip {
     },
   };
 }
-const loop = (dur: number, sample: (phase: number) => Pose): Clip => ({
+const loop = (dur: number, sample: (phase: number) => Pose, plant = false): Clip => ({
   dur,
   loop: true,
+  plant,
   sample: (t) => sample((t / dur) * TAU),
 });
 
 const s = Math.sin;
 const c = Math.cos;
 
+/** Seconds from the start of a kick clip until the boot meets the ball. */
+export const KICK_CONTACT = 0.13;
+
+/** A bent leg with the foot flat on the grass. `open` spreads it sideways, `turn` points the toes. */
+function stand(side: 'L' | 'R', thigh: number, knee: number, open = 0, turn = 0, hips = 0): Pose {
+  const m = side === 'L' ? 1 : -1;
+  return {
+    [`leg${side}`]: [-thigh, m * turn, m * open],
+    [`shin${side}`]: [knee, 0, 0],
+    [`foot${side}`]: [thigh - knee - hips, 0, -m * open],
+  };
+}
+
+/** One leg of a running stride; `p` is its own phase. */
+function stride(side: 'L' | 'R', p: number, reach: number, fold: number): Pose {
+  const swing = Math.max(0, c(p));
+  const back = Math.max(0, -s(p));
+  return {
+    [`leg${side}`]: [-0.22 - s(p) * reach, 0, 0],
+    [`shin${side}`]: [0.24 + Math.pow(swing, 1.3) * fold + back * 0.2, 0, 0],
+    [`foot${side}`]: [back * 0.62 - Math.max(0, s(p)) * 0.12, 0, 0],
+  };
+}
+
+interface KickShape {
+  /** Trunk at contact: negative leans back, positive goes over the ball. */
+  lean: number;
+  /** How far the leg is drawn back. */
+  draw: number;
+  /** Turn of the foot at contact: negative shows the instep's inside. */
+  foot: number;
+  /** Height of the leg after the ball has gone. */
+  high: number;
+  /** Positive wraps the leg across the body, negative opens it. */
+  across: number;
+  /** Little hop of the standing leg. */
+  hop: number;
+  /** Bend of the kicking knee in the follow-through. */
+  bend: number;
+}
+
+/** Right-footed kick. The boot meets the ball at KICK_CONTACT seconds. */
+function kick(k: KickShape): Clip {
+  return keys(
+    0.95,
+    [
+      [
+        0,
+        {
+          hips: [0, 0.42, 0],
+          spine: [0.1 + k.lean * 0.4, 0.3, 0.04],
+          head: [0.16, -0.5, 0],
+          legR: [0.72 * k.draw, 0, -0.12],
+          shinR: [1.45 * k.draw, 0, 0],
+          footR: [0.5, 0, 0],
+          ...stand('L', 0.42, 0.44, 0.04),
+          armL: [-0.75, 0, 1.2],
+          armR: [0.85, 0, -0.5],
+          foreL: [-0.35, 0, 0],
+          foreR: [-0.7, 0, 0],
+        },
+      ],
+      [
+        KICK_CONTACT,
+        {
+          hips: [0, -0.1, 0],
+          spine: [0.14 + k.lean, -0.12, 0.08],
+          head: [0.24 - k.lean * 0.5, 0.1, 0],
+          legR: [-0.36, k.foot * 0.35, -0.04],
+          shinR: [0.26, 0, 0],
+          footR: [0.42, k.foot, 0],
+          ...stand('L', 0.1, 0.34, 0.1),
+          armL: [-0.1, 0, 1.3],
+          armR: [0.2, 0, -0.75],
+          foreL: [-0.25, 0, 0],
+          foreR: [-0.5, 0, 0],
+        },
+      ],
+      [
+        0.33,
+        {
+          up: k.hop,
+          fwd: 0.1,
+          hips: [-0.08, -0.45 - k.across * 0.5, 0],
+          spine: [0.1 + k.lean * 1.3, 0.3 + k.across * 0.3, 0.12],
+          head: [-0.04, 0.2, 0],
+          legR: [-k.high, k.foot * 0.3, 0.12 + k.across * 0.5],
+          shinR: [k.bend, 0, 0],
+          footR: [0.5, k.foot * 0.6, 0],
+          legL: [0.16, 0, 0.06],
+          shinL: [0.16, 0, 0],
+          footL: [k.hop > 0.03 ? 0.42 : 0.05, 0, 0],
+          armL: [-0.7, 0, 0.95],
+          armR: [0.85, 0, -0.85],
+          foreL: [-0.5, 0, 0],
+          foreR: [-0.4, 0, 0],
+        },
+      ],
+      [
+        0.62,
+        {
+          fwd: 0.14,
+          hips: [0, -0.2, 0],
+          spine: [0.16, 0.1, 0],
+          head: [-0.1, 0.1, 0],
+          ...stand('R', 0.5, 0.5, 0.04),
+          legL: [0.28, 0, 0.05],
+          shinL: [0.4, 0, 0],
+          footL: [0.35, 0, 0],
+          armL: [-0.3, 0, 0.55],
+          armR: [0.4, 0, -0.5],
+          foreL: [-0.7, 0, 0],
+          foreR: [-0.7, 0, 0],
+        },
+      ],
+      [0.95, { fwd: 0.12, spine: [0.1, 0, 0], head: [-0.06, 0, 0], ...stand('L', 0.2, 0.36, 0.1), ...stand('R', 0.3, 0.4, 0.1) }],
+    ],
+    true,
+  );
+}
+
+const keeperArms = (a: number): Pose => ({
+  armL: [-0.52 + s(a) * 0.05, 0, 0.6 + s(a) * 0.05],
+  armR: [-0.52 + s(a) * 0.05, 0, -0.6 - s(a) * 0.05],
+  foreL: [-0.95, 0, -0.1],
+  foreR: [-0.95, 0, 0.1],
+});
+
+const HOLD_HEAD: Pose = {
+  armL: [-1.9, 0, 0.75],
+  armR: [-1.9, 0, -0.75],
+  foreL: [-1.6, 0, -0.6],
+  foreR: [-1.6, 0, 0.6],
+};
+const HANDS_ON_HIPS: Pose = {
+  armL: [0.35, 0, 0.72],
+  armR: [0.35, 0, -0.72],
+  foreL: [-0.55, 0, -1.25],
+  foreR: [-0.55, 0, 1.25],
+};
+
+/** Full stretch towards the character's own left; the right one is its mirror. */
+const DIVE: [number, Pose][] = [
+  [
+    0,
+    {
+      // Pushes off the near leg while the far one is still folding.
+      spine: [0.1, 0, -0.2],
+      head: [-0.1, 0, -0.15],
+      armL: [-2.1, 0, 0.75],
+      armR: [-1.7, 0, -0.35],
+      foreL: [-0.55, 0, 0],
+      foreR: [-0.8, 0, 0],
+      legL: [-0.75, 0, 0.3],
+      shinL: [1.15, 0, 0],
+      legR: [-0.15, 0, -0.35],
+      shinR: [0.35, 0, 0],
+      footR: [0.5, 0, 0],
+    },
+  ],
+  [
+    0.16,
+    {
+      spine: [-0.06, 0, -0.06],
+      head: [-0.22, 0, -0.1],
+      armL: [-2.95, 0, 0.16],
+      armR: [-2.75, 0, -0.1],
+      foreL: [-0.08, 0, 0],
+      foreR: [-0.16, 0, 0],
+      legL: [-0.95, 0, 0.12],
+      shinL: [1.35, 0, 0],
+      footL: [0.4, 0, 0],
+      legR: [0.12, 0, -0.2],
+      shinR: [0.2, 0, 0],
+      footR: [0.75, 0, 0],
+    },
+  ],
+  [
+    0.36,
+    {
+      spine: [-0.12, 0, 0.02],
+      head: [-0.25, 0, -0.06],
+      armL: [-3.02, 0, 0.1],
+      armR: [-3.0, 0, -0.1],
+      foreL: [-0.04, 0, 0],
+      foreR: [-0.05, 0, 0],
+      legL: [-0.55, 0, 0.08],
+      shinL: [1.0, 0, 0],
+      footL: [0.55, 0, 0],
+      legR: [0.24, 0, -0.16],
+      shinR: [0.42, 0, 0],
+      footR: [0.75, 0, 0],
+    },
+  ],
+];
+
 export const CLIPS = {
-  idle: loop(2.4, (a) => ({
-    up: -0.012 + s(a) * 0.012,
-    spine: [0.03 + s(a) * 0.02, 0, 0],
-    head: [-0.03 + s(a + 0.6) * 0.03, s(a * 0.5) * 0.12, 0],
-    armL: [0.05, 0, 0.26 + s(a) * 0.04],
-    armR: [0.05, 0, -0.26 - s(a) * 0.04],
-    foreL: [-0.4, 0, 0],
-    foreR: [-0.4, 0, 0],
-  })),
+  /** Weight on one leg, then on the other, breathing all along. */
+  idle: loop(
+    4.2,
+    (a) => {
+      const sway = s(a);
+      const breath = s(a * 2);
+      return {
+        hips: [0, sway * 0.05, 0],
+        spine: [0.1 + breath * 0.02, -sway * 0.04, -sway * 0.045],
+        head: [-0.07 - breath * 0.02, s(a + 0.8) * 0.14, sway * 0.035],
+        ...stand('L', 0.32 + sway * 0.08, 0.5 + sway * 0.12, 0.13, 0.2),
+        ...stand('R', 0.22 - sway * 0.08, 0.46 - sway * 0.12, 0.13, 0.24),
+        armL: [-0.02 + breath * 0.025, 0, 0.24 + breath * 0.025],
+        armR: [0.1 - breath * 0.025, 0, -0.24 - breath * 0.025],
+        foreL: [-0.78 + sway * 0.05, 0, -0.16],
+        foreR: [-0.66 - sway * 0.05, 0, 0.16],
+      };
+    },
+    true,
+  ),
 
-  /** The wide stance before a free kick. */
-  focus: loop(1.9, (a) => ({
-    up: -0.06 + s(a) * 0.014,
-    spine: [0.08 + s(a) * 0.03, 0, 0],
-    head: [-0.02, 0, 0],
-    legL: [0, 0, 0.24],
-    legR: [0, 0, -0.24],
-    footL: [0, 0, -0.24],
-    footR: [0, 0, 0.24],
-    armL: [0.1, 0, 0.5 + s(a) * 0.05],
-    armR: [0.1, 0, -0.5 - s(a) * 0.05],
-    foreL: [-0.25, 0, 0],
-    foreR: [-0.25, 0, 0],
-  })),
+  /** One foot ahead, eyes on the ball, about to start the run-up. */
+  ready: loop(
+    1.5,
+    (a) => ({
+      hips: [0, 0.22, 0],
+      spine: [0.17 + s(a) * 0.022, -0.1, 0],
+      head: [0.03, -0.12, 0],
+      ...stand('L', 0.4 + s(a) * 0.03, 0.46 + s(a) * 0.05, 0.08),
+      ...stand('R', -0.06 + s(a) * 0.03, 0.4 + s(a) * 0.05, 0.1),
+      armL: [-0.28, 0, 0.27 + s(a) * 0.03],
+      armR: [0.26, 0, -0.27 - s(a) * 0.03],
+      foreL: [-0.85, 0, -0.1],
+      foreR: [-0.75, 0, 0.1],
+    }),
+    true,
+  ),
 
-  hop: loop(0.62, (a) => ({
-    up: Math.abs(s(a / 2)) * 0.09 - 0.05,
-    spine: [0.08, 0, 0],
-    legL: [-0.2, 0, 0.08],
-    legR: [-0.2, 0, -0.08],
-    shinL: [0.4, 0, 0],
-    shinR: [0.4, 0, 0],
-    armL: [-0.3, 0, 0.35 + s(a) * 0.12],
-    armR: [-0.3, 0, -0.35 - s(a) * 0.12],
-    foreL: [-1.1, 0, 0],
-    foreR: [-1.1, 0, 0],
-  })),
+  /** The wide stance before a free kick: a deep breath and still hands. */
+  focus: loop(
+    2.6,
+    (a) => ({
+      spine: [0.06 + s(a) * 0.028, 0, 0],
+      head: [0.05 - s(a) * 0.03, 0, 0],
+      ...stand('L', 0.2 + s(a) * 0.02, 0.32 + s(a) * 0.03, 0.23, 0.12),
+      ...stand('R', 0.2 + s(a) * 0.02, 0.32 + s(a) * 0.03, 0.23, 0.12),
+      armL: [0.06, 0, 0.3 + s(a) * 0.035],
+      armR: [0.06, 0, -0.3 - s(a) * 0.035],
+      foreL: [-0.34, 0, -0.06],
+      foreR: [-0.34, 0, 0.06],
+    }),
+    true,
+  ),
 
-  run: loop(0.46, (a) => ({
-    up: Math.abs(c(a)) * 0.07 - 0.03,
-    spine: [0.24, s(a) * 0.16, 0],
-    head: [-0.14, -s(a) * 0.12, 0],
-    legL: [-0.18 - s(a) * 0.95, 0, 0],
-    legR: [-0.18 + s(a) * 0.95, 0, 0],
-    shinL: [0.35 + Math.max(0, c(a)) * 1.25, 0, 0],
-    shinR: [0.35 + Math.max(0, -c(a)) * 1.25, 0, 0],
-    armL: [s(a) * 0.95, 0, 0.28],
-    armR: [-s(a) * 0.95, 0, -0.28],
-    foreL: [-1.3, 0, 0],
-    foreR: [-1.3, 0, 0],
-  })),
+  /** On the toes, ready to go. */
+  hop: loop(
+    0.62,
+    (a) => {
+      const j = Math.abs(s(a / 2));
+      return {
+        up: j * 0.05,
+        spine: [0.15, 0, 0],
+        head: [-0.08, 0, 0],
+        ...stand('L', 0.34 - j * 0.12, 0.56 - j * 0.22, 0.1),
+        ...stand('R', 0.34 - j * 0.12, 0.56 - j * 0.22, 0.1),
+        footL: [j * 0.3 - 0.2, 0, -0.1],
+        footR: [j * 0.3 - 0.2, 0, 0.1],
+        armL: [-0.25, 0, 0.26 + s(a) * 0.05],
+        armR: [-0.25, 0, -0.26 - s(a) * 0.05],
+        foreL: [-1.05, 0, -0.1],
+        foreR: [-1.05, 0, 0.1],
+      };
+    },
+    true,
+  ),
 
-  /** Right foot. The boot meets the ball at KICK_CONTACT seconds. */
-  kick: keys(0.95, [
+  run: loop(
+    0.48,
+    (a) => ({
+      up: s(a) * s(a) * 0.07,
+      hips: [0, s(a) * 0.14, 0],
+      spine: [0.26, -s(a) * 0.3, 0],
+      head: [-0.16, s(a) * 0.14, 0],
+      ...stride('L', a, 0.86, 1.35),
+      ...stride('R', a + Math.PI, 0.86, 1.35),
+      armL: [s(a) * 0.95, 0, 0.2],
+      armR: [-s(a) * 0.95, 0, -0.2],
+      foreL: [-1.45 + s(a) * 0.25, 0, -0.16],
+      foreR: [-1.45 - s(a) * 0.25, 0, 0.16],
+    }),
+    true,
+  ),
+
+  /** One kick for each way of striking the ball. */
+  kickSeco: kick({ lean: 0.04, draw: 1.1, foot: 0, high: 1.5, across: 0.1, hop: 0.07, bend: 0.12 }),
+  kickGlobo: kick({ lean: -0.24, draw: 0.85, foot: -0.25, high: 1.3, across: 0, hop: 0, bend: 0.4 }),
+  kickColocado: kick({ lean: -0.04, draw: 0.95, foot: -0.75, high: 1.25, across: 0.7, hop: 0.02, bend: 0.22 }),
+  kickTresDedos: kick({ lean: 0.02, draw: 1, foot: 0.6, high: 1.2, across: 0.95, hop: 0.03, bend: 0.3 }),
+  kickRasante: kick({ lean: 0.2, draw: 0.95, foot: -0.1, high: 0.85, across: 0.15, hop: 0, bend: 0.18 }),
+
+  /** Jumps, arches and snaps the neck through the ball. */
+  header: keys(
+    0.9,
     [
-      0,
-      {
-        up: -0.03,
-        hips: [0, 0.35, 0],
-        spine: [0.1, 0.2, 0],
-        legR: [0.95, 0, -0.1],
-        shinR: [1.5, 0, 0],
-        legL: [-0.35, 0, 0],
-        shinL: [0.25, 0, 0],
-        armL: [-0.6, 0, 1.15],
-        armR: [0.8, 0, -0.5],
-        foreR: [-0.5, 0, 0],
-        foreL: [-0.2, 0, 0],
-      },
+      [0, { spine: [0.2, 0, 0], ...stand('L', 0.7, 1.1, 0.1), ...stand('R', 0.5, 1.0, 0.1), armL: [0.5, 0, 0.5], armR: [0.5, 0, -0.5], foreL: [-0.9, 0, 0], foreR: [-0.9, 0, 0] }],
+      [
+        0.16,
+        {
+          up: 0.3,
+          spine: [-0.34, 0, 0],
+          head: [-0.3, 0, 0],
+          legL: [0.3, 0, 0.1],
+          legR: [0.35, 0, -0.1],
+          shinL: [0.95, 0, 0],
+          shinR: [1.05, 0, 0],
+          footL: [0.6, 0, 0],
+          footR: [0.6, 0, 0],
+          armL: [-0.9, 0, 0.9],
+          armR: [-0.9, 0, -0.9],
+          foreL: [-1.0, 0, 0],
+          foreR: [-1.0, 0, 0],
+        },
+      ],
+      [
+        0.3,
+        {
+          up: 0.28,
+          spine: [0.42, 0, 0],
+          head: [0.34, 0, 0],
+          legL: [-0.5, 0, 0.1],
+          legR: [-0.4, 0, -0.1],
+          shinL: [0.5, 0, 0],
+          shinR: [0.6, 0, 0],
+          footL: [0.4, 0, 0],
+          footR: [0.4, 0, 0],
+          armL: [0.5, 0, 0.8],
+          armR: [0.5, 0, -0.8],
+          foreL: [-0.9, 0, 0],
+          foreR: [-0.9, 0, 0],
+        },
+      ],
+      [0.55, { spine: [0.24, 0, 0], ...stand('L', 0.7, 1.1, 0.12), ...stand('R', 0.6, 1.0, 0.12) }],
+      [0.9, { spine: [0.1, 0, 0], ...stand('L', 0.24, 0.4, 0.1), ...stand('R', 0.18, 0.36, 0.1) }],
     ],
-    [
-      0.13,
-      {
-        up: -0.05,
-        hips: [0, -0.15, 0],
-        spine: [0.16, -0.2, 0.06],
-        legR: [-0.4, 0, -0.05],
-        shinR: [0.2, 0, 0],
-        footR: [0.5, 0, 0],
-        legL: [0.1, 0, 0.08],
-        shinL: [0.22, 0, 0],
-        armL: [0.2, 0, 1.25],
-        armR: [0.1, 0, -0.8],
-      },
-    ],
-    [
-      0.32,
-      {
-        up: 0.06,
-        fwd: 0.1,
-        hips: [-0.12, -0.5, 0],
-        spine: [0.05, 0.25, 0.1],
-        legR: [-1.65, 0, 0.12],
-        shinR: [0.1, 0, 0],
-        footR: [0.4, 0, 0],
-        legL: [0.3, 0, 0.05],
-        shinL: [0.1, 0, 0],
-        footL: [0.35, 0, 0],
-        armL: [-0.9, 0, 0.9],
-        armR: [0.9, 0, -0.9],
-      },
-    ],
-    [0.62, { up: -0.04, fwd: 0.12, spine: [0.12, 0, 0], legR: [-0.5, 0, 0], shinR: [0.5, 0, 0], legL: [0.1, 0, 0] }],
-    [0.95, {}],
-  ]),
+    true,
+  ),
 
-  keeperReady: loop(0.84, (a) => ({
-    up: -0.17 + Math.abs(s(a)) * 0.05,
-    spine: [0.32, 0, 0],
-    head: [-0.24, 0, 0],
-    legL: [-0.62, 0, 0.26],
-    legR: [-0.62, 0, -0.26],
-    shinL: [0.98, 0, 0],
-    shinR: [0.98, 0, 0],
-    footL: [-0.36, 0, -0.2],
-    footR: [-0.36, 0, 0.2],
-    armL: [-0.45, 0, 0.78 + s(a) * 0.1],
-    armR: [-0.45, 0, -0.78 - s(a) * 0.1],
-    foreL: [-0.75, 0, 0],
-    foreR: [-0.75, 0, 0],
+  /** Stretched on the grass behind the wall. */
+  lying: loop(3, (a) => ({
+    spine: [0.05 + s(a) * 0.015, 0, 0.1],
+    head: [0, 0, 0.3],
+    legL: [-0.16, 0, 0.02],
+    shinL: [0.3, 0, 0],
+    legR: [-0.3, 0, 0.06],
+    shinR: [0.5, 0, 0],
+    footL: [0.4, 0, 0],
+    footR: [0.4, 0, 0],
+    armL: [-2.7, 0, 0.1],
+    foreL: [-1.6, 0, 0],
+    armR: [-0.5, 0, 0.1],
+    foreR: [-0.9, 0, 0.3],
   })),
+
+  /** Low, wide and on the balls of the feet. */
+  keeperReady: loop(
+    0.9,
+    (a) => {
+      const j = 0.5 - 0.5 * c(a * 2);
+      return {
+        up: j * 0.022,
+        spine: [0.36 - j * 0.04, 0, s(a) * 0.05],
+        head: [-0.28, 0, -s(a) * 0.05],
+        ...stand('L', 0.66 - j * 0.1, 1.02 - j * 0.16, 0.25, 0.18),
+        ...stand('R', 0.66 - j * 0.1, 1.02 - j * 0.16, 0.25, 0.18),
+        ...keeperArms(a),
+      };
+    },
+    true,
+  ),
+
+  /** Tall and loose on the line, before the kicker starts. */
+  keeperWait: loop(
+    2.8,
+    (a) => ({
+      spine: [0.16 + s(a * 2) * 0.02, 0, s(a) * 0.05],
+      head: [-0.12, s(a) * 0.1, 0],
+      ...stand('L', 0.34 + s(a) * 0.1, 0.56 + s(a) * 0.16, 0.18, 0.15),
+      ...stand('R', 0.34 - s(a) * 0.1, 0.56 - s(a) * 0.16, 0.18, 0.15),
+      armL: [-0.18, 0, 0.36 + s(a * 2) * 0.03],
+      armR: [-0.18, 0, -0.36 - s(a * 2) * 0.03],
+      foreL: [-0.8, 0, -0.1],
+      foreR: [-0.8, 0, 0.1],
+    }),
+    true,
+  ),
 
   /** Hands where every wall player keeps them. */
-  wall: loop(1.8, (a) => ({
-    up: -0.02 + s(a) * 0.008,
-    spine: [0.1, 0, s(a) * 0.03],
-    head: [0.02, s(a * 0.5) * 0.1, 0],
+  wall: loop(2.2, (a) => ({
+    spine: [0.12 + s(a) * 0.015, 0, s(a) * 0.02],
+    head: [0.02, s(a) * 0.1, 0],
+    ...stand('L', 0.2, 0.36 + s(a) * 0.02, 0.07),
+    ...stand('R', 0.2, 0.36 - s(a) * 0.02, 0.07),
     armL: [-0.42, 0, -0.16],
     armR: [-0.42, 0, 0.16],
     foreL: [-0.42, 0, -0.38],
     foreR: [-0.42, 0, 0.38],
-  })),
+  }), true),
   wallJump: keys(0.7, [
     [0, { up: -0.16, legL: [-0.7, 0, 0], legR: [-0.7, 0, 0], shinL: [1.2, 0, 0], shinR: [1.2, 0, 0], spine: [0.2, 0, 0] }],
     [
@@ -253,7 +530,7 @@ export const CLIPS = {
   jumpFist: loop(0.72, (a) => {
     const j = Math.max(0, s(a));
     return {
-      up: j * 0.42 - (1 - j) * 0.08,
+      up: j * 0.42,
       spine: [-0.12 * j, 0, 0],
       head: [-0.25 * j, 0, 0],
       armR: [-3.0, 0, -0.22 - j * 0.1],
@@ -264,10 +541,27 @@ export const CLIPS = {
       legR: [-0.25 - j * 0.7, 0, -0.1],
       shinL: [0.5 + j * 0.6, 0, 0],
       shinR: [0.5 + j * 0.8, 0, 0],
+      footL: [-0.25 + j * 0.8, 0, -0.1],
+      footR: [-0.25 + j * 0.8, 0, 0.1],
     };
-  }),
+  }, true),
+  /** Both hands up, bouncing under the cup. */
+  lift: loop(0.75, (a) => {
+    const j = Math.abs(s(a));
+    return {
+      up: j * 0.13,
+      spine: [-0.1, 0, s(a) * 0.05],
+      head: [-0.3, 0, 0],
+      armL: [-2.85, 0, 0.2],
+      armR: [-2.85, 0, -0.2],
+      foreL: [-0.3, 0, -0.1],
+      foreR: [-0.3, 0, 0.1],
+      ...stand('L', 0.35 - j * 0.3, 0.6 - j * 0.45, 0.12),
+      ...stand('R', 0.35 - j * 0.3, 0.6 - j * 0.45, 0.12),
+    };
+  }, true),
   plane: loop(0.5, (a) => ({
-    up: Math.abs(c(a)) * 0.07 - 0.03,
+    up: s(a) * s(a) * 0.06,
     hips: [0, 0, s(a / 2) * 0.2],
     spine: [0.28, 0, 0],
     head: [-0.25, 0, 0],
@@ -275,25 +569,23 @@ export const CLIPS = {
     armR: [0, 0, -1.55],
     foreL: [0, 0, 0],
     foreR: [0, 0, 0],
-    legL: [-0.18 - s(a) * 0.85, 0, 0],
-    legR: [-0.18 + s(a) * 0.85, 0, 0],
-    shinL: [0.35 + Math.max(0, c(a)) * 1.1, 0, 0],
-    shinR: [0.35 + Math.max(0, -c(a)) * 1.1, 0, 0],
-  })),
+    ...stride('L', a, 0.8, 1.2),
+    ...stride('R', a + Math.PI, 0.8, 1.2),
+  }), true),
   /** Hands behind the ears, facing the crowd. */
   ears: loop(1.1, (a) => ({
-    up: -0.02 + Math.abs(s(a)) * 0.03,
+    up: Math.abs(s(a)) * 0.02,
     spine: [0.12, s(a / 2) * 0.35, 0],
     head: [-0.05, s(a / 2) * 0.35, s(a) * 0.08],
-    legL: [0, 0, 0.18],
-    legR: [0, 0, -0.18],
+    ...stand('L', 0.22, 0.36, 0.18, 0.12),
+    ...stand('R', 0.22, 0.36, 0.18, 0.12),
     armL: [-0.7, 0, 1.75],
     armR: [-0.7, 0, -1.75],
     foreL: [-0.2, 0, 1.85],
     foreR: [-0.2, 0, -1.85],
-  })),
+  }), true),
   dance: loop(0.96, (a) => ({
-    up: -0.08 + Math.abs(s(a)) * 0.08,
+    up: Math.abs(s(a)) * 0.05,
     hips: [0, s(a) * 0.35, s(a) * 0.14],
     spine: [0.05, -s(a) * 0.35, -s(a) * 0.2],
     head: [0, s(a) * 0.2, s(a * 2) * 0.08],
@@ -302,10 +594,12 @@ export const CLIPS = {
     shinL: [0.6 + Math.max(0, s(a)) * 0.6, 0, 0],
     shinR: [0.6 + Math.max(0, -s(a)) * 0.6, 0, 0],
     armL: [-1.0 - s(a) * 0.8, 0, 0.45],
+    footL: [-0.25, 0, -0.12],
+    footR: [-0.25, 0, 0.12],
     armR: [-1.0 + s(a) * 0.8, 0, -0.45],
     foreL: [-1.5, 0, 0],
     foreR: [-1.5, 0, 0],
-  })),
+  }), true),
   knees: keys(2.4, [
     [0, { up: -0.1, spine: [0.1, 0, 0] }],
     [
@@ -347,69 +641,80 @@ export const CLIPS = {
   ]),
 
   /** Disappointment */
-  headHold: keys(1.6, [
-    [0, {}],
+  headHold: keys(
+    1.6,
     [
-      0.3,
-      {
-        up: -0.05,
-        spine: [0.18, 0, 0],
-        head: [0.3, 0, 0],
-        armL: [-1.9, 0, 0.75],
-        armR: [-1.9, 0, -0.75],
-        foreL: [-1.6, 0, -0.6],
-        foreR: [-1.6, 0, 0.6],
-      },
+      [0, { ...stand('L', 0.2, 0.34, 0.1), ...stand('R', 0.16, 0.32, 0.1) }],
+      [
+        0.3,
+        {
+          spine: [0.16, 0, 0],
+          head: [0.22, 0, 0],
+          ...HOLD_HEAD,
+          ...stand('L', 0.32, 0.5, 0.12),
+          ...stand('R', 0.28, 0.48, 0.12),
+        },
+      ],
+      [
+        1.6,
+        {
+          spine: [0.3, 0.12, 0],
+          head: [0.3, -0.15, 0],
+          ...HOLD_HEAD,
+          ...stand('L', 0.44, 0.66, 0.13),
+          ...stand('R', 0.36, 0.6, 0.13),
+        },
+      ],
     ],
+    true,
+  ),
+  /** Hands on the hips and eyes on the grass. */
+  slump: keys(
+    1.4,
     [
-      1.6,
-      {
-        up: -0.08,
-        spine: [0.3, 0.12, 0],
-        head: [0.38, -0.15, 0],
-        armL: [-1.9, 0, 0.75],
-        armR: [-1.9, 0, -0.75],
-        foreL: [-1.6, 0, -0.6],
-        foreR: [-1.6, 0, 0.6],
-      },
+      [0, { ...stand('L', 0.2, 0.34, 0.1), ...stand('R', 0.16, 0.32, 0.1) }],
+      [0.5, { spine: [0.3, 0, 0], head: [0.38, 0, 0], ...HANDS_ON_HIPS, ...stand('L', 0.26, 0.4, 0.14, 0.2), ...stand('R', 0.14, 0.3, 0.14, 0.2) }],
+      [1.4, { spine: [0.34, 0, 0.03], head: [0.42, 0.18, 0], ...HANDS_ON_HIPS, ...stand('L', 0.28, 0.44, 0.14, 0.2), ...stand('R', 0.14, 0.3, 0.14, 0.2) }],
     ],
-  ]),
-  slump: keys(1.4, [
-    [0, {}],
-    [0.5, { up: -0.05, spine: [0.45, 0, 0], head: [0.45, 0, 0], armL: [-0.35, 0, 0.1], armR: [-0.35, 0, -0.1] }],
-    [1.4, { up: -0.06, spine: [0.5, 0, 0], head: [0.5, 0.15, 0], armL: [-0.4, 0, 0.1], armR: [-0.4, 0, -0.1] }],
-  ]),
+    true,
+  ),
 
-  /** Keeper flights: `Toy` tilts the whole body, these only shape the limbs. */
-  diveHigh: keys(0.3, [
+  /** Keeper flights: `KeeperBody` tilts the whole body, these only shape the limbs. */
+  diveL: keys(0.36, DIVE),
+  diveR: keys(
+    0.36,
+    DIVE.map(([t, p]) => [t, mirror(p)]),
+  ),
+  diveUp: keys(0.3, [
     [
       0,
       {
-        armL: [-2.6, 0, 0.35],
-        armR: [-2.6, 0, -0.35],
-        foreL: [-0.5, 0, 0],
-        foreR: [-0.5, 0, 0],
-        legL: [-0.7, 0, 0.1],
+        spine: [0.08, 0, 0],
+        armL: [-2.2, 0, 0.4],
+        armR: [-2.2, 0, -0.4],
+        foreL: [-0.6, 0, 0],
+        foreR: [-0.6, 0, 0],
+        legL: [-0.6, 0, 0.1],
         legR: [-0.4, 0, -0.1],
-        shinL: [1.3, 0, 0],
-        shinR: [0.9, 0, 0],
+        shinL: [1.0, 0, 0],
+        shinR: [0.8, 0, 0],
       },
     ],
     [
       0.3,
       {
-        spine: [-0.08, 0, 0],
-        head: [-0.2, 0, 0],
-        armL: [-3.0, 0, 0.12],
-        armR: [-3.0, 0, -0.12],
-        foreL: [-0.06, 0, 0],
-        foreR: [-0.06, 0, 0],
-        legL: [0.2, 0, 0.14],
-        legR: [-0.55, 0, -0.1],
-        shinL: [0.35, 0, 0],
-        shinR: [1.0, 0, 0],
-        footL: [0.6, 0, 0],
-        footR: [0.6, 0, 0],
+        spine: [-0.14, 0, 0],
+        head: [-0.32, 0, 0],
+        armL: [-2.95, 0, 0.12],
+        armR: [-2.95, 0, -0.12],
+        foreL: [-0.1, 0, 0],
+        foreR: [-0.1, 0, 0],
+        legL: [0.14, 0, 0.1],
+        legR: [-0.7, 0, -0.08],
+        shinL: [0.3, 0, 0],
+        shinR: [1.2, 0, 0],
+        footL: [0.7, 0, 0],
+        footR: [0.5, 0, 0],
       },
     ],
   ]),
@@ -520,5 +825,11 @@ export const CLIPS = {
 } satisfies Record<string, Clip>;
 
 export type ClipName = keyof typeof CLIPS;
-export const KICK_CONTACT = 0.13;
-export const CELEBRATIONS: readonly ClipName[] = ['jumpFist', 'ears', 'dance', 'knees'];
+export const KICKS: Record<KickStyle, ClipName> = {
+  seco: 'kickSeco',
+  globo: 'kickGlobo',
+  colocado: 'kickColocado',
+  tresDedos: 'kickTresDedos',
+  rasante: 'kickRasante',
+};
+export const CELEBRATIONS: readonly ClipName[] = ['jumpFist', 'ears', 'dance', 'knees', 'plane'];

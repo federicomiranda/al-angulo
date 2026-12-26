@@ -75,22 +75,27 @@ export interface ViewInfo {
   readonly portrait: boolean;
 }
 
-/** Behind the ball, with the goal in the upper half and room for the thumb below. */
-export function aimShot(view: ViewInfo, ball: () => V3): CameraShot {
+/**
+ * Behind the ball, with the goal in the upper half and room for the thumb
+ * below. `lean` (0..1) moves in for the close-up of the strike.
+ */
+export function aimShot(view: ViewInfo, ball: () => V3, lean: () => number = () => 0): CameraShot {
   return (out) => {
     const b = ball();
+    // Lying down there is no room to move in without losing the goal.
+    const k = lean() * (view.portrait ? 1 : 0.2);
     const aimX = b.x * 0.12;
     const d = Math.hypot(b.x - aimX, b.z);
     const dx = (b.x - aimX) / d;
     const dz = b.z / d;
     const wide = clamp((view.aspect - 0.6) / 1.1);
-    const back = 6.2 - wide * 1.2;
-    const h = 3.4 - wide * 1.15 + clamp((d - 11) / 20) * 0.4;
+    const back = (6.2 - wide * 1.2) * (1 - k * 0.2);
+    const h = 3.4 - wide * 1.15 + clamp((d - 11) / 20) * 0.4 + k * 0.25;
     out.pos.set(b.x + dx * back, h, b.z + dz * back);
     out.fov = fitFov(4.7, d + back, view.aspect, view.portrait ? 48 : 36, 66);
     // Pitch that leaves the ball near the bottom, inside the thumb's reach.
     const half = Math.tan((out.fov * Math.PI) / 360);
-    const pitch = Math.atan2(h - 0.15, back) - Math.atan(half * (view.portrait ? 0.7 : 0.72));
+    const pitch = Math.atan2(h - 0.15, back) - Math.atan(half * (view.portrait ? 0.62 : 0.66));
     const reach = d + back;
     out.look.set(aimX, h - Math.tan(pitch) * reach, 0);
   };
@@ -127,6 +132,14 @@ export function followShot(view: ViewInfo, ball: () => V3, start: V3): CameraSho
   };
 }
 
+/** Stays where the camera is and turns to a spot: for a ball that never got through. */
+export function watchShot(eye: V3, at: V3): CameraShot {
+  return (out) => {
+    out.pos.set(eye.x, eye.y + 0.2, eye.z + 1.6);
+    out.look.set(at.x, 1.1, at.z);
+  };
+}
+
 /** Low, close and sideways: for shots into the corner and fingertip saves. */
 export function cornerShot(view: ViewInfo, x: number, y: number, ball: () => V3): CameraShot {
   const s = Math.sign(x) || 1;
@@ -142,17 +155,17 @@ export function cornerShot(view: ViewInfo, x: number, y: number, ball: () => V3)
   };
 }
 
-/** From behind the net, looking out at the kicker. */
+/** Over the keeper's shoulder: the whole mouth of the goal and the kicker, with nothing in between. */
 export function keeperShot(view: ViewInfo): CameraShot {
   return (out) => {
-    const half = 4.35;
-    const fov = view.portrait ? 40 : 38;
-    const dist = clamp(half / (Math.tan((fov * Math.PI) / 360) * view.aspect), 6.4, 24);
-    out.pos.set(0, view.portrait ? 4.1 : 2.7, -dist);
+    const half = 4.15;
+    const fov = view.portrait ? 38 : 40;
+    const dist = clamp(half / (Math.tan((fov * Math.PI) / 360) * view.aspect), 6.2, 24);
+    out.pos.set(0, view.portrait ? 4.6 : 2.95, -dist);
     out.fov = fitFov(half, dist, view.aspect, 30, 66);
     // Upright, the goal is a thin band: lower it to where the thumbs are.
-    const drop = view.portrait ? Math.tan((out.fov * Math.PI) / 360) * dist * 0.22 : 0;
-    out.look.set(0, 1.15 + drop, view.portrait ? 0 : 2.5);
+    const drop = view.portrait ? Math.tan((out.fov * Math.PI) / 360) * dist * 0.2 : 0.1;
+    out.look.set(0, 1.12 + drop, view.portrait ? 0 : 2.5);
   };
 }
 
@@ -178,25 +191,73 @@ export function portraitShot(view: ViewInfo, at: () => V3, yaw: number, dist = 3
   };
 }
 
-/** High behind the passer: the lanes between defenders must be readable. */
-export function passShot(view: ViewInfo, ball: () => V3): CameraShot {
+export interface PassView {
+  /** Where the ball is: always low on the screen, inside the thumb's reach. */
+  ball(): V3;
+  /** Where the pass is going, more or less. The camera looks that way. */
+  focus(): { x: number; z: number };
+  /** Players and spots that must never leave the frame. */
+  keep(): readonly { x: number; z: number }[];
+  height: number;
+  /** Metres from the ball to the camera, when the stands are close. */
+  back?: number;
+}
+
+/** High behind the passer, framing the runner and the whole lane whatever the screen. */
+export function passShot(view: ViewInfo, o: PassView, lean: () => number = () => 0): CameraShot {
   const c = new Vector3();
+  const f = new Vector3();
+  let pan = 0;
+  let zoom = 0;
+  let far = 0;
   let ready = false;
   return (out, dt) => {
-    const b = ball();
-    if (!ready) {
-      ready = true;
-      c.set(b.x, 0, b.z);
+    const b = o.ball();
+    const t = o.focus();
+    const ease = (from: number, to: number, k: number): number => (ready ? damp(from, to, k, dt) : to);
+    c.set(ease(c.x, b.x, 3.4), 0, ease(c.z, b.z, 3.4));
+    f.set(ease(f.x, t.x, 3), 0, ease(f.z, t.z, 3));
+    const d = Math.max(4, Math.hypot(f.x - c.x, f.z - c.z));
+    const dx = (f.x - c.x) / d;
+    const dz = (f.z - c.z) / d;
+    const near = o.back ?? (view.portrait ? 8.4 : 7);
+    const h = o.height * (view.portrait ? 1.12 : 0.92);
+    const [lo, hi] = view.portrait ? [0.47, 0.73] : [0.34, 0.6];
+
+    // Ahead and to the side of the camera, for everyone who has to be in view.
+    const spots = o.keep().map((p) => ({ ahead: (p.x - c.x) * dx + (p.z - c.z) * dz, side: (p.z - c.z) * dx - (p.x - c.x) * dz }));
+    const fit = (back: number): { pan: number; tan: number } => {
+      const turns = spots.map((s) => Math.atan2(s.side, Math.max(2, s.ahead + back)));
+      const min = Math.min(0, ...turns);
+      const max = Math.max(0, ...turns);
+      let best = { pan: 0, tan: Infinity };
+      for (let i = 0; i <= 16; i++) {
+        const a = min + ((max - min) * i) / 16;
+        const tan = Math.max(Math.abs(Math.tan(a)) / 0.6, ...turns.map((u) => Math.abs(Math.tan(u - a)) / 0.82)) / view.aspect;
+        if (tan < best.tan) best = { pan: a, tan };
+      }
+      const deep = Math.max(...spots.map((s) => s.ahead)) + back;
+      const drop = Math.atan2(h - 0.1, back) - Math.atan2(h - 2.1, deep);
+      return { pan: best.pan, tan: Math.max(best.tan, Math.tan(drop / 2) / 0.56) };
+    };
+    let back = near;
+    let want = fit(back);
+    // Upright screens are narrow: past the widest lens, the camera steps back.
+    while (want.tan > hi && !o.back && back < near * 1.75) {
+      back += 0.7;
+      want = fit(back);
     }
-    c.x = damp(c.x, b.x, 3.2, dt);
-    c.z = damp(c.z, b.z, 3.2, dt);
-    if (view.portrait) {
-      out.pos.set(c.x * 0.5, 9.2, c.z + 9.2);
-      out.look.set(c.x * 0.1, 0, c.z - 8.6);
-    } else {
-      out.pos.set(c.x * 0.8, 6.4, c.z + 7.8);
-      out.look.set(c.x * 0.45, 0, c.z - 7.6);
-    }
-    out.fov = fitFov(8.5, 17, view.aspect, view.portrait ? 52 : 42, 68);
+    pan = ease(pan, want.pan, 4);
+    zoom = ease(zoom, clamp(want.tan, lo, hi), 4);
+    far = ease(far, back, 4);
+    ready = true;
+
+    const reach = far - lean() * 0.7;
+    out.pos.set(c.x - dx * reach, h, c.z - dz * reach);
+    out.fov = (Math.atan(zoom) * 360) / Math.PI;
+    const pitch = Math.atan2(h - 0.1, reach) - Math.atan(zoom * (view.portrait ? 0.5 : 0.6));
+    const lx = dx * Math.cos(pan) - dz * Math.sin(pan);
+    const lz = dz * Math.cos(pan) + dx * Math.sin(pan);
+    out.look.set(out.pos.x + lx * 20, h - Math.tan(pitch) * 20, out.pos.z + lz * 20);
   };
 }

@@ -1,4 +1,9 @@
-import type { SwipePoint } from './curve';
+export interface SwipePoint {
+  x: number;
+  y: number;
+  /** Seconds. */
+  t: number;
+}
 
 export interface PointerHandlers {
   /** Return false to ignore this gesture. */
@@ -6,6 +11,8 @@ export interface PointerHandlers {
   move(path: readonly SwipePoint[]): void;
   end(path: readonly SwipePoint[]): void;
   cancel(): void;
+  /** The mouse moves with no button pressed. */
+  hover?(x: number, y: number): void;
 }
 
 /** Mouse and touch as one stream. Only the first finger counts. */
@@ -44,6 +51,7 @@ export class PointerInput {
   };
 
   private readonly move = (e: PointerEvent): void => {
+    if (this.id === null && e.pointerType === 'mouse' && e.buttons === 0) this.handlers?.hover?.(e.clientX, e.clientY);
     if (e.pointerId !== this.id || !this.handlers) return;
     const events = e.getCoalescedEvents?.() ?? [];
     for (const c of events.length ? events : [e]) this.push(c);

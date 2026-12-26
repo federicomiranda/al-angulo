@@ -62,8 +62,8 @@ const SPOTS = [
 function paint(x, y, zoom) {
   const u = (x - 0.5) / zoom + 0.5;
   const v = (y - 0.5) / zoom + 0.5;
-  let c = mix(hex('#2f9bf0'), hex('#8ad6ff'), clamp(y * 1.3));
-  if (v > 0.8) c = Math.floor((u + 2) * 5) % 2 ? hex('#6fc544') : hex('#55b03a');
+  let c = mix(hex('#4f97cf'), hex('#a9d4ec'), clamp(y * 1.3));
+  if (v > 0.8) c = Math.floor((u + 2) * 5) % 2 ? hex('#3f9f62') : hex('#338a52');
 
   // Net
   if (u > 0.2 && v > 0.2 && v < 0.8) {

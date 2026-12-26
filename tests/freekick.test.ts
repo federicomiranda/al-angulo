@@ -1,48 +1,148 @@
 import { describe, expect, it } from 'vitest';
 import { v3, type V3 } from '../src/core/math';
-import { LEVELS } from '../src/game/data/levels';
-import { BASE_STATS, shotSpeed, shotSpin } from '../src/input/curve';
-import { BALL_R, GOAL_H } from '../src/physics/constants';
-import { flyTo, solveAim } from '../src/physics/solver';
+import { LEVELS, bestKick, bonusMet, checksFor, scoreOf, spareNeeded, starsOf } from '../src/game/data/levels';
+import { BASE_STATS, assistShot, kickError, kickSpeed, launchKick, yawOf, type Strike } from '../src/input/kick';
+import { BALL_R, GOAL_H, POST_X } from '../src/physics/constants';
+import { flyTo, foresee } from '../src/physics/solver';
 
 /** Head of a wall player, standing. */
 const WALL_TOP = 1.72;
+const still = v3();
 
-function fly(x: number, z: number, target: V3, power: number, curl: number) {
-  const from = v3(x, BALL_R, z);
-  const dist = Math.hypot(x - target.x, z);
-  const w = shotSpin(curl, power, BASE_STATS, dist);
-  const aim = solveAim(from, target, shotSpeed(power, dist, BASE_STATS), w, v3());
+function fly(from: V3, power: number, strike: Strike, base = yawOf(-from.x, -from.z), wind: V3 = still, az = 0) {
+  const kick = launchKick({ power, az }, strike, base);
   const path: V3[] = [];
-  const end = flyTo(0, from, aim.v, w, v3(), path);
-  return { aim, end, path };
+  const end = flyTo(0, from, kick.v, kick.w, wind, path);
+  return { kick, end, path };
 }
+const spot = v3(0, BALL_R, 20);
 
-describe('free kicks', () => {
-  it('can go over the jumping wall and still dip under the bar', () => {
+describe('the strike point', () => {
+  it('lifts the ball from below and keeps it down from above', () => {
+    const peak = (y: number): number => Math.max(...foresee(spot, ...launched(0.55, { x: 0, y }), still, 2).map((p) => p.y));
+    const launched = (power: number, s: Strike): [V3, V3] => {
+      const k = launchKick({ power, az: 0 }, s, 0);
+      return [k.v, k.w];
+    };
+    expect(peak(-0.8)).toBeGreaterThan(3);
+    expect(peak(0)).toBeLessThan(1.6);
+    expect(peak(0)).toBeGreaterThan(0.4);
+    expect(peak(0.85)).toBeLessThan(0.45);
+  });
+
+  it('bends away from the side that is hit, and more the wider it is', () => {
+    const drift = (x: number): number => fly(spot, 0.65, { x, y: -0.35 }).end.x;
+    expect(Math.abs(drift(0))).toBeLessThan(0.05);
+    expect(drift(0.5)).toBeLessThan(-0.8);
+    expect(drift(-0.5)).toBeCloseTo(-drift(0.5), 3);
+    expect(drift(0.9)).toBeLessThan(drift(0.5) - 0.8);
+  });
+
+  it('combines both: bottom right rises and curls left', () => {
+    const { end, path } = fly(spot, 0.6, { x: 0.6, y: -0.6 });
+    expect(end.x).toBeLessThan(-1);
+    expect(Math.max(...path.map((p) => p.y))).toBeGreaterThan(2);
+  });
+
+  it('has a dry middle, with no swerve at all', () => {
+    expect(launchKick({ power: 0.8, az: 0 }, { x: 0.05, y: 0 }, 0).spin.side).toBe(0);
+  });
+
+  it('goes harder with more power, and only the red zone sprays it', () => {
+    expect(kickSpeed(0.5)).toBeLessThan(kickSpeed(0.9) - 8);
+    const err = (power: number): number => Math.abs(kickError({ power, az: 0 }, { x: 0, y: 0 }, BASE_STATS, () => 1).yaw);
+    expect(err(0.5)).toBe(err(0.9));
+    expect(err(1)).toBeGreaterThan(err(0.9) * 3);
+  });
+
+  it('helps a near miss and leaves a wild one alone', () => {
+    const cross = (y: number): [number, number] => {
+      const { kick, end } = fly(v3(0, BALL_R, 17), 0.75, { x: 0, y });
+      const helped = assistShot(v3(0, BALL_R, 17), kick);
+      return [end.y, flyTo(0, v3(0, BALL_R, 17), helped.v, helped.w, still).y];
+    };
+    const near = [-0.3, -0.35, -0.4, -0.45, -0.5].map(cross).find(([y]) => y > GOAL_H && y < 2.75);
+    expect(near).toBeDefined();
+    expect(near![1]).toBeLessThan(near![0]);
+    const [wild, after] = cross(-0.9);
+    expect(wild).toBeGreaterThan(5);
+    expect(after).toBeGreaterThan(GOAL_H + 1);
+  });
+});
+
+describe('the 30 levels', () => {
+  it('has 30, each one with its own name and place', () => {
+    expect(LEVELS).toHaveLength(30);
+    expect(new Set(LEVELS.map((l) => l.name)).size).toBe(30);
+    expect(new Set(LEVELS.map((l) => `${l.x},${l.z},${l.goal.type},${l.wall?.count},${l.wall?.jump}`)).size).toBeGreaterThanOrEqual(29);
+  });
+
+  it('covers distances, angles, walls, targets and wind', () => {
+    const dist = LEVELS.map((l) => Math.hypot(l.x, l.z));
+    expect(Math.min(...dist)).toBeLessThan(18);
+    expect(dist.filter((d) => d >= 28).length).toBeGreaterThanOrEqual(3);
+    expect(LEVELS.some((l) => l.x > 10)).toBe(true);
+    expect(LEVELS.some((l) => l.x < -10)).toBe(true);
+    expect(LEVELS.filter((l) => l.z < 10).length).toBeGreaterThanOrEqual(2);
+    expect(new Set(LEVELS.map((l) => l.wall?.count))).toEqual(new Set([undefined, 2, 3, 4, 5]));
+    expect(LEVELS.some((l) => l.wall?.jump === 0)).toBe(true);
+    expect(LEVELS.filter((l) => l.wall?.gap).length).toBeGreaterThanOrEqual(3);
+    expect(LEVELS.filter((l) => l.wall?.lying).every((l) => LEVELS.indexOf(l) >= 15)).toBe(true);
+    expect(LEVELS.filter((l) => l.wall?.lying).length).toBeGreaterThanOrEqual(3);
+    expect(new Set(LEVELS.map((l) => l.goal.type)).size).toBeGreaterThanOrEqual(5);
+    LEVELS.forEach((l, i) => expect(!!l.wind, l.name).toBe(i >= 15));
+  });
+
+  it('gets harder: the keeper of each third is better than the one before', () => {
+    const mean = (a: number, b: number): number => LEVELS.slice(a, b).reduce((s, l) => s + l.keeper, 0) / (b - a);
+    expect(mean(10, 20)).toBeGreaterThan(mean(0, 10));
+    expect(mean(20, 30)).toBeGreaterThan(mean(10, 20));
+  });
+
+  it('always leaves a clean line over or around the wall and into the goal', () => {
     for (const l of LEVELS) {
-      if (!l.wall) continue;
-      const wallZ = l.z - 7.6 * (l.z / Math.hypot(l.x, l.z));
-      const clears = [0.35, 0.5, 0.65, 0.8].some((power) => {
-        const { end, path } = fly(l.x, l.z, v3(2.6, 1.85, 0), power, 0);
-        const over = path.find((p) => p.z <= wallZ)!;
-        return end.hit && end.y < GOAL_H && over.y - BALL_R > WALL_TOP + l.wall!.jump * 0.6;
-      });
-      expect(clears, l.name).toBe(true);
+      const from = v3(l.x, BALL_R, l.z);
+      const wind = v3(l.wind?.x ?? 0, 0, l.wind?.z ?? 0);
+      const wall = l.wall ? (l.wall.distance ?? 7.6) : 0;
+      let clean = 0;
+      // Stops at the thirteenth: the rest of the search would not change the verdict
+      search: for (let power = 0.35; power <= 1; power += 0.05)
+        for (let y = -0.9; y <= 0; y += 0.1)
+          for (const x of [-0.7, -0.35, 0, 0.35, 0.7])
+            for (let az = -0.3; az <= 0.3; az += 0.05) {
+              const { end, path } = fly(from, power, { x, y }, undefined, wind, az);
+              if (!end.hit || Math.abs(end.x) > POST_X - 0.2 || end.y > GOAL_H - 0.2 || end.y < BALL_R) continue;
+              const over = path.find((p) => Math.hypot(p.x - l.x, p.z - l.z) >= wall)!;
+              if (!l.wall || over.y - BALL_R > WALL_TOP + l.wall.jump) clean++;
+              if (clean > 12) break search;
+            }
+      expect(clean, l.name).toBeGreaterThan(12);
     }
   });
 
-  it('dips more from far away than from the penalty spot', () => {
-    expect(-shotSpin(0, 0.6, BASE_STATS, 22).x).toBeGreaterThan(-shotSpin(0, 0.6, BASE_STATS, 11).x + 25);
+  it('can be beaten with three stars with kicks to spare', () => {
+    for (const l of LEVELS) {
+      const kicks = Math.ceil(l.goal.n / bestKick(l));
+      expect(l.kicks - kicks, l.name).toBeGreaterThanOrEqual(spareNeeded(l));
+      if (l.goal.type === 'aros' || l.bonus === 'aro') expect(l.rings?.length, l.name).toBeGreaterThan(0);
+      expect(starsOf(checksFor(l, l.goal.n, spareNeeded(l), true))).toBe(3);
+      expect(starsOf(checksFor(l, l.goal.n, 0, false))).toBe(1);
+      expect(starsOf(checksFor(l, l.goal.n - 1, 5, true))).toBe(0);
+    }
   });
 
-  it('bends the way the finger does, whatever the dip', () => {
-    for (const curl of [-0.8, 0.8]) {
-      const { aim, path } = fly(0, 20, v3(0, 1.4, 0), 0.6, curl);
-      expect(aim.reached).toBe(true);
-      const mid = path[Math.floor(path.length / 2)]!;
-      expect(Math.abs(mid.x)).toBeGreaterThan(0.6);
-      expect(Math.sign(mid.x)).toBe(Math.sign(curl));
-    }
+  it('counts each kind of goal by its own rule', () => {
+    const goal = { outcome: 'gol' as const, at: { x: 2, y: 0.4 }, corner: false, ring: 0, curl: 0.6, power: 0.5 };
+    const by = (t: string) => LEVELS.find((l) => l.goal.type === t)!;
+    expect(scoreOf(by('goles'), goal)).toBe(1);
+    expect(scoreOf(by('suaves'), goal)).toBe(1);
+    expect(scoreOf(by('suaves'), { ...goal, power: 0.7 })).toBe(0);
+    expect(scoreOf(by('rasantes'), goal)).toBe(1);
+    expect(scoreOf(by('rasantes'), { ...goal, at: { x: 2, y: 1.5 } })).toBe(0);
+    expect(scoreOf(by('roscas'), { ...goal, curl: -0.6 })).toBe(1);
+    expect(scoreOf(by('aros'), goal)).toBe(0);
+    expect(scoreOf(by('puntos'), { ...goal, ring: 100, corner: true })).toBe(250);
+    expect(bonusMet('bombazo', { ...goal, power: 0.95 })).toBe(true);
+    expect(bonusMet('bombazo', { ...goal, power: 0.95, outcome: 'atajada' })).toBe(false);
   });
 });

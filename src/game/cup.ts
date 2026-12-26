@@ -20,9 +20,8 @@ export interface CupState {
 
 export function createCup(team: string, seed: number): CupState {
   const rng = makeRng(seed);
-  const kind = teamById(team).kind;
   const others = shuffle(
-    TEAMS.filter((t) => t.kind === kind && t.id !== team).map((t) => t.id),
+    TEAMS.filter((t) => t.id !== team).map((t) => t.id),
     rng,
   ).slice(0, 15);
   const slots = [...others];

@@ -1,9 +1,9 @@
 import type { App } from '../../app';
 import { aimShot } from '../../camera/director';
 import { LevelBoard } from '../../ui/widgets';
-import { levelIntro, levelsScreen } from '../../ui/screens/levels';
+import { checklist, levelIntro, levelsScreen } from '../../ui/screens/levels';
 import { resultScreen } from '../../ui/screens/result';
-import { LEVELS, starsFor } from '../data/levels';
+import { LEVELS, amount, bestKick, bonusMet, bonusText, checksFor, scoreOf, spareText, starsOf } from '../data/levels';
 import { BOOTS } from '../data/shop';
 import { TEAMS, keeperKit, rivalKit } from '../data/teams';
 import { heroLook } from '../menu';
@@ -39,14 +39,14 @@ async function playLevel(app: App, i: number, intro: boolean): Promise<Next> {
   const spec = LEVELS[i]!;
   const hero = heroLook(save.data);
   const boots = BOOTS.find((b) => b.id === save.data.equipped.boots)!;
-  const rival = rivalKit(hero.kit, TEAMS[(i * 5 + 3) % TEAMS.length]!.kit);
-  const board = new LevelBoard(`Nivel ${i + 1}`, spec.goal.n, spec.goal.type === 'goles' ? 'goles' : 'pts', spec.kicks);
+  const rival = rivalKit(hero.kit, TEAMS[(i * 5 + 3) % TEAMS.length]!);
+  const board = new LevelBoard(`Nivel ${i + 1}`, spec.goal.n, spec.goal.type === 'puntos' ? 'pts' : spec.goal.type, spec.kicks);
   let play!: ShootPlay;
   await app.wipe(() => {
     app.setPlaying(true);
     stage.clearToys();
     stage.setStadium(spec.stadium);
-    stage.audio.ambience(0.3 + i * 0.05);
+    stage.audio.ambience(0.3 + i * 0.02);
     play = new ShootPlay(stage, {
       x: spec.x,
       z: spec.z,
@@ -69,11 +69,17 @@ async function playLevel(app: App, i: number, intro: boolean): Promise<Next> {
     if (intro && !(await levelIntro(app, i))) return 'list';
     let score = 0;
     let left = spec.kicks;
+    let bonus = false;
     let guide = !save.data.seen.shoot;
     play.onOutcome = (r) => {
       left--;
-      if (r.outcome === 'gol') score += spec.goal.type === 'goles' ? 1 : 100 + r.ring + (r.corner ? 50 : 0);
-      board.update(score, left);
+      const add = scoreOf(spec, r);
+      score += add;
+      const extra = bonusMet(spec.bonus, r);
+      if (r.outcome === 'gol' && !add) stage.hud.hint(`Lindo gol, pero acá suman ${amount(spec, 2).slice(2)}`);
+      else if (extra && !bonus) stage.hud.hint('Estrella extra: cumpliste el desafío');
+      bonus ||= extra;
+      board.update(score, left, bonus);
       save.update((d) => {
         d.seen.shoot = true;
         if (r.outcome === 'gol') d.stats.goals++;
@@ -83,13 +89,14 @@ async function playLevel(app: App, i: number, intro: boolean): Promise<Next> {
     while (left > 0 && score < spec.goal.n) {
       if (guide) void stage.wait(0.9, true).then(() => play.showGuide(), () => {});
       guide = false;
-      const best = spec.goal.type === 'goles' ? 1 : 150 + Math.max(0, ...(spec.rings ?? []).map((x) => x.points));
-      if (score + best * left < spec.goal.n) break; // Out of reach: no need to make them kick for nothing.
-      if (left === 1) stage.hud.toast('Último tiro', 'info', '', 1.2);
+      if (score + bestKick(spec) * left < spec.goal.n) break; // Out of reach: no need to make them kick for nothing.
+      if (left === 1) stage.hud.toast('Último tiro', 'info', '', 1.2, true);
       await play.take();
+      stage.hud.hint(null);
     }
 
-    const got = starsFor(spec, score, left);
+    const checks = checksFor(spec, score, left, bonus);
+    const got = starsOf(checks);
     const before = save.data.levels[i]!;
     const gained = Math.max(0, got - before.stars) * 25 + (got ? 10 : 4);
     save.update((d) => {
@@ -98,14 +105,14 @@ async function playLevel(app: App, i: number, intro: boolean): Promise<Next> {
     });
     stage.audio.whistle(2);
     const last = i === LEVELS.length - 1;
-    const unit = spec.goal.type === 'goles' ? (score === 1 ? 'gol' : 'goles') : 'puntos';
     return await resultScreen<Next>(app, {
       tone: got ? 'win' : 'lose',
       title: got ? (last ? '¡Los pasaste todos!' : '¡Nivel superado!') : 'Casi casi',
       line: got
-        ? `${score} ${unit}${left ? ` y te ${left === 1 ? 'sobró 1 tiro' : `sobraron ${left} tiros`}` : ' con el último tiro'}.`
-        : `Hiciste ${score} ${unit} de ${spec.goal.n}. ${spec.tip}`,
+        ? `${amount(spec, score)}${left ? `, y te ${left === 1 ? 'sobró 1 tiro' : `sobraron ${left} tiros`}` : ' con el último tiro'}.`
+        : `${score ? `Te quedaste en ${amount(spec, score)}` : 'Esta vez no entró'}. ${spec.tip}`,
       stars: got,
+      body: got ? [checklist([[checks.goal, 'Objetivo cumplido'], [checks.bonus, bonusText(spec)], [checks.spare, spareText(spec)]])] : [],
       earned: gained,
       actions: got
         ? [...(last ? [] : [{ label: 'Siguiente nivel', value: 'next' as const }]), { label: 'Repetir', value: 'retry' }, { label: 'Ver niveles', value: 'list', cls: 'link' }]

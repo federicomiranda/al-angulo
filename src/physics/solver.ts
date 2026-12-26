@@ -1,6 +1,6 @@
 import { clamp, copy3, len3, v3, type V3 } from '../core/math';
-import { airAcceleration } from './ball';
-import { BALL_R, SPIN_DECAY } from './constants';
+import { BallSim, airAcceleration } from './ball';
+import { BALL_R, PHYS_DT, SPIN_DECAY } from './constants';
 
 const DT = 1 / 120;
 
@@ -112,46 +112,46 @@ export function solveAim(p0: V3, target: V3, speed: number, w: V3, wind: V3): Ai
   return { v, reached, t: res.t, x: res.x, y: res.y };
 }
 
-/** Ground pass: launch velocity so the ball rolls past `target` at roughly `arrive` m/s. */
-export function solvePass(p0: V3, target: V3, arrive: number, sideSpin: number): { v: V3; w: V3; t: number } {
-  const dist = Math.max(1, Math.hypot(target.x - p0.x, target.z - p0.z));
-  let speed = Math.sqrt(arrive * arrive + 2 * 1.35 * dist) * (1 + dist * 0.0125);
-  speed = clamp(speed, 6, 26);
-  const w = v3(0, sideSpin, 0);
-  let az = Math.atan2(target.x - p0.x, p0.z - target.z);
-  const v = v3();
-  let t = 0;
-  for (let i = 0; i < 6; i++) {
-    direction(v, speed, az, 0);
-    const end = rollTo(target.z, p0, v, w);
-    t = end.t;
-    const err = target.x - end.x;
-    if (Math.abs(err) < 0.03) break;
-    az += (err / dist) * Math.cos(az);
-  }
-  return { v, w: v3(v.z / BALL_R, sideSpin, -v.x / BALL_R), t };
+export interface PathPoint {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  speed: number;
 }
 
-function rollTo(planeZ: number, p0: V3, v0: V3, w0: V3): { x: number; t: number } {
-  const p = copy3(v3(), p0);
-  const v = copy3(v3(), v0);
-  const a = v3();
-  const zero = v3();
-  const w = v3(0, w0.y, 0);
-  const decay = Math.exp(-(SPIN_DECAY + 1.1) * DT);
-  let t = 0;
-  while (t < 5) {
-    airAcceleration(a, v, w, zero);
-    const s = Math.hypot(v.x, v.z);
-    if (s < 0.3) break;
-    v.x += (a.x - (v.x / s) * 1.35) * DT;
-    v.z += (a.z - (v.z / s) * 1.35) * DT;
-    v.y = 0;
-    p.x += v.x * DT;
-    p.z += v.z * DT;
-    w.y *= decay;
-    t += DT;
-    if (p.z <= planeZ) break;
+/**
+ * Plays a kick to the end, bounces and roll included. Runners use it to know
+ * where the ball will be, and keepers to read a shot that bounces.
+ */
+export function foresee(p0: V3, v0: V3, w0: V3, wind: V3, seconds: number, step = 0.05): PathPoint[] {
+  const ghost = new BallSim();
+  ghost.reset(p0);
+  copy3(ghost.wind, wind);
+  ghost.launch(v0, w0);
+  const out: PathPoint[] = [{ t: 0, x: p0.x, y: p0.y, z: p0.z, speed: len3(v0) }];
+  const every = Math.max(1, Math.round(step / PHYS_DT));
+  const total = Math.round(seconds / PHYS_DT);
+  for (let i = 1; i <= total; i++) {
+    ghost.step(PHYS_DT);
+    if (i % every) continue;
+    const speed = ghost.speed();
+    out.push({ t: i * PHYS_DT, x: ghost.p.x, y: ghost.p.y, z: ghost.p.z, speed });
+    if (speed < 0.25 && ghost.onGround) break;
   }
-  return { x: p.x, t };
+  return out;
+}
+
+/** Like `flyTo`, but the ball bounces and rolls on its way to the plane. */
+export function reachPlane(planeZ: number, p0: V3, v0: V3, w0: V3, wind: V3, maxT = 3): Crossing {
+  const path = foresee(p0, v0, w0, wind, maxT, PHYS_DT * 2);
+  const last = path[path.length - 1]!;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    if (b.z > planeZ) continue;
+    const k = clamp((planeZ - a.z) / (b.z - a.z || -1e-6));
+    return { hit: true, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, t: a.t + (b.t - a.t) * k, speed: b.speed };
+  }
+  return { hit: false, x: last.x, y: last.y, t: last.t, speed: last.speed };
 }

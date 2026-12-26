@@ -1,9 +1,9 @@
 {
-  "name": "golazo-party",
+  "name": "al-angulo",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Golazo Party: penales, tiros libres y jugadas clave en 3D para el navegador.",
+  "description": "Al Ángulo: penales, tiros libres y jugadas clave en 3D para el navegador.",
   "scripts": {
     "dev": "vite",
     "icons": "node scripts/generate-icons.mjs",

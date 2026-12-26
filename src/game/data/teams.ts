@@ -8,7 +8,8 @@ export type Pattern =
   | 'halves'
   | 'checks'
   | 'chevron'
-  | 'rays';
+  | 'rays'
+  | 'flag';
 
 export interface Kit {
   pattern: Pattern;
@@ -17,123 +18,105 @@ export interface Kit {
   shorts: string;
   socks: string;
   number: string;
+  /** Collar, cuffs and the turnover of the socks. */
+  trim: string;
+  /** Three thin ribbons across the chest, for the `flag` pattern. */
+  ribbons?: readonly [string, string, string];
 }
 
 export interface Team {
   id: string;
   name: string;
   short: string;
-  kind: 'seleccion' | 'club';
   /** 1..5: only matters for the bracket and the AI. */
   rating: number;
   kit: Kit;
+  away: Kit;
 }
 
-const kit = (
-  pattern: Pattern,
-  base: string,
-  second: string,
-  shorts: string,
-  socks: string,
-  number = '#ffffff',
-): Kit => ({ pattern, base, second, shorts, socks, number });
-
-const nation = (id: string, name: string, short: string, rating: number, k: Kit): Team => ({
-  id,
-  name,
-  short,
-  kind: 'seleccion',
-  rating,
-  kit: k,
+const kit = (pattern: Pattern, base: string, second: string, shorts: string, socks: string, number: string, trim: string, ribbons?: Kit['ribbons']): Kit => ({
+  pattern,
+  base,
+  second,
+  shorts,
+  socks,
+  number,
+  trim,
+  ...(ribbons ? { ribbons } : {}),
 });
-/** Clubs are invented, with barrio colours that any hincha will recognise. */
-const club = (id: string, name: string, short: string, rating: number, k: Kit): Team => ({
-  id,
-  name,
-  short,
-  kind: 'club',
-  rating,
-  kit: k,
-});
+/** One-colour shirt, the usual thing for a change kit. */
+const plain = (base: string, trim: string, shorts: string, socks: string, number: string): Kit => kit('solid', base, base, shorts, socks, number, trim);
 
+const team = (id: string, name: string, short: string, rating: number, home: Kit, away: Kit): Team => ({ id, name, short, rating, kit: home, away });
+
+const BLACK = '#17181d';
+const WHITE = '#ffffff';
+
+/** Sixteen national teams, dressed as anyone would draw them from memory. */
 export const TEAMS: readonly Team[] = [
-  nation('arg', 'Argentina', 'ARG', 5, kit('stripes', '#ffffff', '#6cc5f5', '#1c2a4a', '#ffffff', '#1c2a4a')),
-  nation('uru', 'Uruguay', 'URU', 4, kit('solid', '#5cc0ee', '#ffffff', '#1a1c24', '#1a1c24', '#1a1c24')),
-  nation('bra', 'Brasil', 'BRA', 5, kit('solid', '#ffd91a', '#12934a', '#1f5fd0', '#ffffff', '#12934a')),
-  nation('fra', 'Francia', 'FRA', 5, kit('band', '#1d3fa8', '#e8323c', '#ffffff', '#e8323c')),
-  nation('esp', 'España', 'ESP', 5, kit('pinstripes', '#e0202f', '#ffc21a', '#1b2d6b', '#1b2d6b', '#ffd23f')),
-  nation('ing', 'Inglaterra', 'ING', 4, kit('solid', '#ffffff', '#d7263d', '#1b2d6b', '#ffffff', '#1b2d6b')),
-  nation('ale', 'Alemania', 'ALE', 4, kit('chevron', '#ffffff', '#20232c', '#20232c', '#ffffff', '#20232c')),
-  nation('ita', 'Italia', 'ITA', 4, kit('solid', '#1b62d8', '#ffffff', '#ffffff', '#1b62d8')),
-  nation('por', 'Portugal', 'POR', 4, kit('halves', '#c9182b', '#0f7a45', '#0f7a45', '#c9182b', '#ffd23f')),
-  nation('hol', 'Países Bajos', 'HOL', 4, kit('solid', '#ff7f1f', '#1b2d6b', '#ffffff', '#ff7f1f', '#1b2d6b')),
-  nation('cro', 'Croacia', 'CRO', 4, kit('checks', '#ffffff', '#e8323c', '#ffffff', '#1f5fd0', '#1f5fd0')),
-  nation('col', 'Colombia', 'COL', 3, kit('band', '#ffd91a', '#1f4fc4', '#1f4fc4', '#e8323c', '#1b2d6b')),
-  nation('mex', 'México', 'MEX', 3, kit('rays', '#0f8a53', '#0b6b40', '#ffffff', '#e0202f')),
-  nation('mar', 'Marruecos', 'MAR', 4, kit('band', '#d0202e', '#0f7a45', '#0f7a45', '#d0202e')),
-  nation('jap', 'Japón', 'JAP', 3, kit('rays', '#2447b8', '#3a63dd', '#ffffff', '#2447b8')),
-  nation('chi', 'Chile', 'CHI', 2, kit('solid', '#e3242f', '#ffffff', '#1f4fc4', '#ffffff')),
-
-  club('ribera', 'La Ribera', 'RIB', 5, kit('band', '#143a9e', '#ffcf1f', '#143a9e', '#143a9e')),
-  club('sable', 'Barrio Norte', 'BNO', 5, kit('sash', '#ffffff', '#e3242f', '#20232c', '#ffffff', '#20232c')),
-  club('diablos', 'Rojos del Sur', 'RDS', 4, kit('solid', '#e3242f', '#ffffff', '#1c2a5c', '#e3242f')),
-  club('academia', 'La Academia', 'ACA', 4, kit('stripes', '#ffffff', '#5cbcf0', '#1c2a4a', '#ffffff', '#1c2a4a')),
-  club('gauchos', 'Gauchos FC', 'GAU', 4, kit('stripes', '#1c3f94', '#d3233b', '#ffffff', '#1c3f94')),
-  club('leprosos', 'Parque Rosario', 'PRO', 3, kit('halves', '#20232c', '#e3242f', '#20232c', '#20232c')),
-  club('canallas', 'Arroyito', 'ARR', 3, kit('stripes', '#ffd21f', '#1c4fb8', '#1c4fb8', '#ffd21f', '#1c2a4a')),
-  club('fortin', 'El Fortín', 'FOR', 4, kit('chevron', '#ffffff', '#1f5fd0', '#ffffff', '#ffffff', '#1f5fd0')),
-  club('pincha', 'Los Pinchas', 'PIN', 4, kit('stripes', '#ffffff', '#e3242f', '#20232c', '#ffffff', '#20232c')),
-  club('lobos', 'Lobos del Bosque', 'LOB', 3, kit('band', '#ffffff', '#1c2f7a', '#1c2f7a', '#ffffff', '#1c2f7a')),
-  club('bichos', 'Bichitos', 'BIC', 3, kit('solid', '#d3233b', '#ffffff', '#ffffff', '#d3233b')),
-  club('pirata', 'Piratas de Alberdi', 'PIR', 3, kit('solid', '#6ccbf5', '#20232c', '#20232c', '#6ccbf5', '#20232c')),
-  club('talleres', 'La Docta', 'DOC', 4, kit('stripes', '#1b2a5c', '#ffffff', '#1b2a5c', '#1b2a5c', '#ffd23f')),
-  club('taladro', 'Taladro FC', 'TAL', 2, kit('stripes', '#0f8a4a', '#ffffff', '#ffffff', '#0f8a4a', '#20232c')),
-  club('calamar', 'Calamares', 'CAL', 2, kit('band', '#ffffff', '#7a4a2b', '#7a4a2b', '#ffffff', '#4a2b18')),
-  club('globo', 'El Globito', 'GLO', 3, kit('solid', '#ffffff', '#e3242f', '#ffffff', '#e3242f', '#e3242f')),
+  team('arg', 'Argentina', 'ARG', 5, kit('stripes', WHITE, '#6fbbe8', BLACK, WHITE, BLACK, WHITE), plain('#1f2558', '#6fbbe8', '#1f2558', '#1f2558', WHITE)),
+  team('bra', 'Brasil', 'BRA', 5, plain('#ffd91f', '#0d8f47', '#2350b8', WHITE, '#0c7a3d'), plain('#2350b8', '#ffd91f', WHITE, '#2350b8', WHITE)),
+  team('uru', 'Uruguay', 'URU', 4, plain('#58b2e4', WHITE, BLACK, BLACK, BLACK), plain(WHITE, '#58b2e4', WHITE, WHITE, BLACK)),
+  team('col', 'Colombia', 'COL', 4, plain('#fbcf1c', '#c8102e', '#1d3a8a', '#c8102e', '#1d2f6f'), plain('#1b2a5e', '#fbcf1c', '#1b2a5e', '#1b2a5e', '#fbcf1c')),
+  team('fra', 'Francia', 'FRA', 5, plain('#223474', '#e3303a', WHITE, '#d3222a', WHITE), plain(WHITE, '#223474', '#223474', WHITE, '#223474')),
+  team('esp', 'España', 'ESP', 5, plain('#c8142b', '#f7c325', '#1b2a55', '#1b2a55', '#f7c325'), plain('#f3ecc4', '#c8142b', '#f3ecc4', '#f3ecc4', '#a31024')),
+  team('ing', 'Inglaterra', 'ING', 5, plain(WHITE, '#1c2c5b', '#1c2c5b', WHITE, '#1c2c5b'), plain('#c3202f', WHITE, WHITE, '#c3202f', WHITE)),
+  team('ale', 'Alemania', 'ALE', 4, kit('flag', WHITE, BLACK, BLACK, WHITE, BLACK, BLACK, [BLACK, '#d3222a', '#f3c019']), plain('#24252b', '#d3222a', '#24252b', '#24252b', '#f3c019')),
+  team('ita', 'Italia', 'ITA', 4, plain('#1a5fc2', WHITE, WHITE, '#1a5fc2', WHITE), plain(WHITE, '#1a5fc2', '#1a5fc2', WHITE, '#1a5fc2')),
+  team('por', 'Portugal', 'POR', 4, plain('#c01f2f', '#0b6b3a', '#0b6b3a', '#c01f2f', '#f5d469'), plain(WHITE, '#0b6b3a', WHITE, WHITE, '#c01f2f')),
+  team('cro', 'Croacia', 'CRO', 4, kit('checks', WHITE, '#d8232f', WHITE, '#1d4fb0', '#1d4fb0', '#1d4fb0'), kit('checks', '#1b2a55', '#26397a', '#1b2a55', '#1b2a55', WHITE, '#d8232f')),
+  team('hol', 'Países Bajos', 'PBA', 4, plain('#f36b21', BLACK, WHITE, '#f36b21', BLACK), plain('#1f56b5', '#f36b21', '#1f56b5', '#1f56b5', WHITE)),
+  team('jap', 'Japón', 'JAP', 3, kit('rays', '#1f349b', '#2843b4', WHITE, '#1f349b', WHITE, WHITE), plain(WHITE, '#d3222a', '#1f349b', WHITE, '#1f349b')),
+  team('mar', 'Marruecos', 'MAR', 4, plain('#c1272d', '#0a7a48', '#0a7a48', '#c1272d', WHITE), plain(WHITE, '#0a7a48', WHITE, WHITE, '#c1272d')),
+  team('mex', 'México', 'MEX', 3, plain('#0b7a4b', WHITE, WHITE, '#c8102e', WHITE), plain('#f1eadb', '#7c1f2d', '#7c1f2d', '#f1eadb', '#7c1f2d')),
+  team('usa', 'Estados Unidos', 'EEUU', 3, kit('hoops', WHITE, '#c8283c', '#1d2b57', WHITE, '#1d2b57', '#1d2b57'), plain('#1d2b57', '#c8283c', '#1d2b57', '#1d2b57', WHITE)),
 ];
 
+export const isTeam = (id: unknown): id is string => TEAMS.some((t) => t.id === id);
 export const teamById = (id: string): Team => TEAMS.find((t) => t.id === id) ?? TEAMS[0]!;
 
-const rgb = (hex: string): [number, number, number] => {
+type Rgb = [number, number, number];
+const rgb = (hex: string): Rgb => {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
-const colourGap = (a: string, b: string): number => {
-  const [r1, g1, b1] = rgb(a);
-  const [r2, g2, b2] = rgb(b);
-  return Math.hypot(r1 - r2, g1 - g2, b1 - b2);
-};
+const gap = (a: Rgb, b: Rgb): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-const AWAY_LIGHT: Kit = kit('chevron', '#fff4dc', '#ff7a59', '#fff4dc', '#fff4dc', '#3a2440');
-const AWAY_DARK: Kit = kit('chevron', '#3b2a6b', '#b58cff', '#3b2a6b', '#3b2a6b');
+/** The colour a shirt leaves in the eye from afar, pattern included. */
+function tone(k: Kit): Rgb {
+  const share = k.pattern === 'stripes' || k.pattern === 'checks' || k.pattern === 'hoops' || k.pattern === 'halves' ? 0.45 : 0;
+  const a = rgb(k.base);
+  const b = rgb(k.second);
+  return [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * share) as Rgb;
+}
+export const kitGap = (a: Kit, b: Kit): number => gap(tone(a), tone(b));
 
-/** Away shirt when both kits would be hard to tell apart. */
-export function rivalKit(mine: Kit, rival: Kit): Kit {
-  if (colourGap(mine.base, rival.base) > 130) return rival;
-  const [r, g, b] = rgb(mine.base);
-  return r + g + b > 420 ? AWAY_DARK : AWAY_LIGHT;
+const NEUTRAL: Kit = plain('#2e6f73', '#f1eadb', '#2e6f73', '#2e6f73', '#f1eadb');
+
+/** What the rival wears: the first shirt that nobody could confuse with mine. */
+export function rivalKit(mine: Kit, rival: Pick<Team, 'kit' | 'away'>): Kit {
+  if (kitGap(mine, rival.kit) > 120) return rival.kit;
+  return kitGap(mine, rival.away) > 120 ? rival.away : NEUTRAL;
 }
 
 const KEEPER_KITS: readonly Kit[] = [
-  kit('chevron', '#ffb300', '#ff7a00', '#2a2140', '#ffb300', '#2a2140'),
-  kit('chevron', '#19c39a', '#0e8f78', '#0e3b3a', '#19c39a'),
-  kit('chevron', '#b65cff', '#7a2fd0', '#2a2140', '#b65cff'),
-  kit('chevron', '#ff6fa8', '#d63a7c', '#4a1536', '#ff6fa8'),
+  plain('#f0a02e', '#3a2a18', '#f0a02e', '#f0a02e', '#3a2a18'),
+  plain('#8a5bd6', '#2c1c52', '#8a5bd6', '#8a5bd6', '#ffffff'),
+  plain('#e4689f', '#4e1534', '#e4689f', '#e4689f', '#ffffff'),
+  plain('#3dbfc4', '#0d4145', '#3dbfc4', '#3dbfc4', '#0d4145'),
+  plain('#d7dbe0', '#33363f', '#d7dbe0', '#d7dbe0', '#33363f'),
 ];
 
-/** Keeper shirt that stands out from both teams. */
+/** Keeper shirt that stands out from both teams and from the grass. */
 export function keeperKit(own: Kit, other: Kit): Kit {
+  const grass: Rgb = [62, 140, 80];
   let best = KEEPER_KITS[0]!;
   let bestGap = -1;
   for (const k of KEEPER_KITS) {
-    const gap = Math.min(
-      colourGap(k.base, own.base),
-      colourGap(k.base, other.base),
-      colourGap(k.base, other.second),
-      colourGap(k.base, '#4fb84a'),
-    );
-    if (gap > bestGap) {
-      bestGap = gap;
+    const t = tone(k);
+    const g = Math.min(gap(t, tone(own)), gap(t, tone(other)), gap(t, grass));
+    if (g > bestGap) {
+      bestGap = g;
       best = k;
     }
   }

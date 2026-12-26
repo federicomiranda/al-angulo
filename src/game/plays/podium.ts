@@ -25,7 +25,7 @@ export class Podium implements Scenelet {
     this.hero = stage.addToy(new Toy(look));
     this.hero.place(SPOT.x, SPOT.z, 0);
     this.hero.mood = 'open';
-    this.hero.play('diveHigh').snap();
+    this.hero.play('lift').snap();
     const spots = [
       [-1.55, -0.55, 0.3],
       [1.55, -0.55, -0.3],
@@ -63,7 +63,6 @@ export class Podium implements Scenelet {
   update(dt: number, real: number): void {
     const { stage, hero } = this;
     this.t += real;
-    hero.group.position.y = Math.abs(Math.sin(this.t * 4.2)) * 0.16;
     hero.handWorld('L', this.handL);
     hero.handWorld('R', this.handR);
     this.cup.group.position.addVectors(this.handL, this.handR).multiplyScalar(0.5);

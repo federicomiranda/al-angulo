@@ -8,25 +8,31 @@ import { coins } from '../widgets';
 
 export type HomeChoice = 'copa' | 'libres' | 'carrera' | 'vestuario';
 
-const LETTERS = 'GOLAZO'.split('');
-
-export const logo = (): HTMLElement =>
-  h(
-    'h1.logo',
-    { 'aria-label': 'Golazo Party' },
-    h('span.logo-word', { 'aria-hidden': 'true' }, ...LETTERS.map((l, i) => h('span', { style: { '--i': String(i) }, class: l === 'O' && i === 1 ? 'ball' : '' }, l))),
-    h('span.logo-ribbon', { 'aria-hidden': 'true' }, 'PARTY'),
-  );
+/** The words sit under the top corner of a goal, with the ball right in it. */
+const LOGO = `<svg viewBox="0 0 452 196" aria-hidden="true">
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M196 26h238v158" stroke="var(--ink)" stroke-width="22"/>
+    <path d="M196 26h238v158" stroke="#fff" stroke-width="11"/>
+  </g>
+  <g stroke="var(--ink)" stroke-linejoin="round" paint-order="stroke">
+    <text x="12" y="68" font-size="66" stroke-width="13" fill="#a9d8f2">Al</text>
+    <text x="10" y="172" font-size="86" stroke-width="15" fill="#fff">Ángulo</text>
+  </g>
+  <circle cx="401" cy="58" r="22" fill="#fff" stroke="var(--ink)" stroke-width="6"/>
+  <path d="M401 47.500l10 7.300-3.800 11.700h-12.400l-3.800-11.700z" fill="var(--ink)"/>
+  <path d="M401 47.500v-8M411 54.800l7.600-2.500M407.200 66.500l4.700 6.500M394.800 66.500l-4.700 6.500M391 54.800l-7.600-2.500" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
+</svg>`;
+export const logo = (): HTMLElement => h('h1.logo', { 'aria-label': 'Al Ángulo', html: LOGO });
 
 export function homeScreen(app: App): Promise<HomeChoice> {
   const { data } = app.save;
   const cup = data.cup?.status === 'on' ? data.cup : null;
   const open = app.save.levelsOpen;
   const total = data.levels.reduce((a, l) => a + l.stars, 0);
-  const cupLine = cup ? `${ROUND_NAMES[cup.round]} contra ${teamById(rivalOf(cup)).name}` : data.cups > 0 ? `${data.cups} ${data.cups === 1 ? 'copa ganada' : 'copas ganadas'}` : 'Elegí equipo y ganá cuatro series';
-  const freeLine = total === LEVELS.length * 3 ? 'Todo en tres estrellas' : `Nivel ${open} de ${LEVELS.length}`;
+  const cupLine = cup ? `${ROUND_NAMES[cup.round]} contra ${teamById(rivalOf(cup)).name}` : data.cups > 0 ? `${data.cups} ${data.cups === 1 ? 'copa ganada' : 'copas ganadas'}` : 'Cuatro series para ser campeón';
+  const freeLine = total === LEVELS.length * 3 ? 'Todos con tres estrellas' : `Nivel ${open} de ${LEVELS.length}`;
   const car = data.career;
-  const careerLine = car ? `${DIVISIONS[car.division]!.name}, fecha ${Math.min(car.round + 1, 5)}` : 'Del barrio a la copa continental';
+  const careerLine = car ? `${DIVISIONS[car.division]!.name}, fecha ${Math.min(car.round + 1, 5)}` : 'De los amistosos al Mundial';
 
   return app.ask<HomeChoice>((done) => {
     const mode = (id: HomeChoice, title: string, line: string, ic: keyof typeof ICONS, cls: string): HTMLButtonElement =>

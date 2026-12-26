@@ -1,5 +1,6 @@
 import type { App } from '../../app';
 import { randomLook, type Look } from '../../actors/toy';
+import { heroLook } from '../menu';
 import { ShootoutBoard } from '../../ui/widgets';
 import { bracketScreen, teamScreen } from '../../ui/screens/cup';
 import { resultScreen } from '../../ui/screens/result';
@@ -40,7 +41,7 @@ export async function cupMode(app: App): Promise<void> {
       d.cup = cup;
       if (champion) d.cups++;
     });
-    const podium = champion ? await openPodium(app, randomLook(teamById(cup.team).kit, 10, { hero: true })) : null;
+    const podium = champion ? await openPodium(app, heroLook(save.data, { kit: teamById(cup.team).kit })) : null;
     await resultScreen(app, {
       tone: won ? 'win' : 'lose',
       title: champion ? '¡Dale campeón!' : won ? '¡Pasaste!' : 'Quedaste afuera',
@@ -85,7 +86,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
   const { stage, save } = app;
   const me = teamById(cup.team);
   const rival = teamById(rivalOf(cup));
-  const away = rivalKit(me.kit, rival.kit);
+  const away = rivalKit(me.kit, rival);
   const level = cupLevel(cup.round, rival.rating);
   const boots = BOOTS.find((b) => b.id === save.data.equipped.boots)!;
   const fans = [me.kit.base, me.kit.second];
@@ -106,7 +107,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
       x: 0,
       z: 11,
       penalty: true,
-      shooter: randomLook(me.kit, 10, { hero: true, boots: boots.color }),
+      shooter: heroLook(save.data, { kit: me.kit }),
       keeperKit: keeperKit(away, me.kit),
       keeperLevel: level,
       stats: boots.stats,
@@ -124,6 +125,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
   });
 
   try {
+    let sudden = false;
     let intro = so.first === 'me' ? 'Arrancás pateando vos' : `Arranca pateando ${rival.name}`;
     while (!so.winner) {
       const mine = so.turn === 'me';
@@ -132,9 +134,12 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
       shoot.setVisible(mine);
       defend.setVisible(!mine);
       if (intro) {
-        stage.hud.toast(ROUND_NAMES[cup.round]!, 'info', intro, 1.6);
+        stage.hud.toast(ROUND_NAMES[cup.round]!, 'info', intro, 1.6, true);
         intro = '';
-      } else if (so.stake) stage.hud.toast(stakeText(mine, so.stake), 'info', '', 1.3);
+      } else if (so.suddenDeath && !sudden) {
+        sudden = true;
+        stage.hud.toast('Muerte súbita', 'info', 'El que erra, pierde', 1.5, true);
+      } else if (so.stake) stage.hud.toast(stakeText(mine, so.stake), 'info', '', 1.3, true);
 
       if (mine) {
         const first = !save.data.seen.shoot;
@@ -152,7 +157,7 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
         };
         await shoot.take();
       } else {
-        const hint = save.data.seen.keep ? null : 'Tocá una zona o deslizá para volar. Mirale la cadera';
+        const hint = save.data.seen.keep ? null : 'Tocá o deslizá hacia donde querés volar. Ojo: a veces miente';
         defend.onOutcome = (r) => {
           so.add(r.outcome === 'gol');
           board.update(so.kicks, null, note);

@@ -1,5 +1,5 @@
 import { TAU, clamp, damp, lerp, v3 } from '../core/math';
-import { BOOTS, KITS } from './data/shop';
+import { BOOTS, lockerKit } from './data/shop';
 import { Toy, type Look } from '../actors/toy';
 import { BALL_R } from '../physics/constants';
 import type { CameraShot } from '../camera/director';
@@ -8,9 +8,9 @@ import type { Scenelet, Stage } from './stage';
 
 /** The player's own character, dressed with whatever is equipped. */
 export function heroLook(d: SaveData, over: Partial<Look> = {}): Look {
-  const kit = (KITS.find((k) => k.id === d.equipped.kit) ?? KITS[0]!).kit;
+  const kit = lockerKit(d.equipped.kit, d.team);
   const boots = (BOOTS.find((b) => b.id === d.equipped.boots) ?? BOOTS[0]!).color;
-  return { kit, number: 10, skin: '#f0b083', hair: '#2a1c18', style: 'curly', beard: false, headband: null, boots, gloves: null, hero: true, ...over };
+  return { kit, number: 10, skin: '#e9b48c', hair: '#3a251b', style: 'jopo', beard: null, headband: null, boots, gloves: null, hero: true, ...over };
 }
 
 const SPOT = { x: 0, z: 14 };
@@ -46,7 +46,7 @@ export class MenuScene implements Scenelet {
   }
 
   dress(d: SaveData): void {
-    const key = `${d.equipped.kit}|${d.equipped.boots}`;
+    const key = `${d.team}|${d.equipped.kit}|${d.equipped.boots}`;
     if (key === this.key && this.toy.group.parent) return;
     this.key = key;
     this.stage.removeToy(this.toy);
@@ -119,4 +119,4 @@ export class MenuScene implements Scenelet {
   }
 }
 
-const DEFAULT = { equipped: { kit: 'debut', boots: 'lona', ball: 'clasica', stadium: 'sol' } } as SaveData;
+const DEFAULT = { team: 'arg', equipped: { kit: 'debut', boots: 'lona', ball: 'clasica', stadium: 'sol' } } as SaveData;

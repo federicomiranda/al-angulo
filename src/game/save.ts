@@ -1,7 +1,8 @@
-import type { CareerState } from './career';
+import { restoreCareer, type CareerState } from './career';
 import type { CupState } from './cup';
 import { BALLS, BOOTS, KITS, STADIUM_ITEMS } from './data/shop';
 import { LEVELS } from './data/levels';
+import { isTeam } from './data/teams';
 
 export type Slot = 'kit' | 'boots' | 'ball' | 'stadium';
 
@@ -20,6 +21,7 @@ export interface SaveData {
   stats: { goals: number; corners: number; saves: number };
 }
 
+/** Older than the name of the game: changing it would wipe everyone's progress. */
 const KEY = 'golazo-party';
 
 export const fresh = (): SaveData => ({
@@ -37,6 +39,12 @@ export const fresh = (): SaveData => ({
   stats: { goals: 0, corners: 0, saves: 0 },
 });
 
+function validCup(cup: unknown): cup is CupState {
+  if (typeof cup !== 'object' || cup === null) return false;
+  const c = cup as CupState;
+  return isTeam(c.team) && Array.isArray(c.rounds) && c.rounds.length > 0 && c.rounds.every((r) => Array.isArray(r) && r.every((m) => isTeam(m?.a) && isTeam(m?.b)));
+}
+
 /** Accepts anything that was stored and returns something the game can trust. */
 export function sanitize(raw: unknown): SaveData {
   const base = fresh();
@@ -51,6 +59,8 @@ export function sanitize(raw: unknown): SaveData {
     owned: { ...base.owned },
     equipped: { ...base.equipped },
     levels: base.levels.map((l, i) => ({ ...l, ...d.levels?.[i] })),
+    career: null,
+    cup: null,
   };
   out.coins = Number.isFinite(d.coins) ? Math.max(0, Math.floor(d.coins!)) : 0;
   for (const slot of Object.keys(catalogue) as Slot[]) {
@@ -60,6 +70,10 @@ export function sanitize(raw: unknown): SaveData {
     const eq = d.equipped?.[slot];
     out.equipped[slot] = valid(eq) && out.owned[slot].includes(eq) ? eq : base.equipped[slot];
   }
+  // Clubs are gone: whatever was tied to one goes back to a national team.
+  if (!isTeam(out.team)) out.team = base.team;
+  out.cup = validCup(d.cup) ? d.cup : null;
+  out.career = restoreCareer(d.career);
   return out;
 }
 

@@ -16,6 +16,8 @@ export interface Theme {
   night: boolean;
   cloud: string;
   far: string;
+  /** Metres where the haze starts and where it swallows everything. */
+  haze: [number, number];
 }
 
 export interface StadiumSpec {
@@ -23,7 +25,9 @@ export interface StadiumSpec {
   name: string;
   blurb: string;
   theme: Theme;
-  seats: [string, string, string];
+  /** Seats, concrete and roof: always quieter than the pitch. */
+  seats: [string, string];
+  walls: string;
   roof: string;
   /** Rows per stand: behind the goal, sides, far end. */
   rows: [number, number, number];
@@ -31,22 +35,23 @@ export interface StadiumSpec {
 }
 
 const DAY: Theme = {
-  skyTop: '#2f9bf0',
-  skyMid: '#74c9fb',
-  horizon: '#d8f3ff',
-  sun: '#fff1d2',
-  sunPower: 3.1,
-  sunDir: [-14, 24, 15],
-  hemiSky: '#cfeeff',
-  hemiGround: '#d3dcc8',
+  skyTop: '#4f97cf',
+  skyMid: '#9ccbe6',
+  horizon: '#d9e6e6',
+  sun: '#ffe8c6',
+  sunPower: 2.4,
+  sunDir: [-13, 22, 14],
+  hemiSky: '#d5e6f2',
+  hemiGround: '#b0adab',
   hemiPower: 1.25,
-  env: 0.55,
+  env: 0.42,
   exposure: 1.0,
-  grassLight: '#6fc544',
-  grassDark: '#55b03a',
+  grassLight: '#3f9152',
+  grassDark: '#348146',
   night: false,
-  cloud: '#ffffff',
-  far: '#7fcf6b',
+  cloud: '#f4f7f7',
+  far: '#7d9f8b',
+  haze: [20, 175],
 };
 
 export const STADIUMS: readonly StadiumSpec[] = [
@@ -55,18 +60,20 @@ export const STADIUMS: readonly StadiumSpec[] = [
     name: 'Estadio del Sol',
     blurb: 'Siesta, sol y tribuna llena.',
     theme: DAY,
-    seats: ['#ff6b57', '#ffd02e', '#2fb8e6'],
-    roof: '#ffffff',
-    rows: [10, 8, 7],
+    seats: ['#5a6c7b', '#526372'],
+    walls: '#8b979e',
+    roof: '#717f89',
+    rows: [9, 7, 7],
     barrio: false,
   },
   {
     id: 'potrero',
     name: 'El Potrero',
     blurb: 'Donde empezaron todos.',
-    theme: { ...DAY, skyTop: '#46aef5', grassLight: '#86c24a', grassDark: '#74b342', hemiGround: '#d2dcae' },
-    seats: ['#e8a25a', '#d98a45', '#f0b56e'],
-    roof: '#ff8a5c',
+    theme: { ...DAY, skyTop: '#5d9fcf', horizon: '#e2e4d8', grassLight: '#5f8f4a', grassDark: '#558342', hemiGround: '#b8ad98', far: '#8f9f7c' },
+    seats: ['#77695c', '#6e6054'],
+    walls: '#a0978a',
+    roof: '#8d7a6c',
     rows: [4, 3, 3],
     barrio: true,
   },
@@ -75,26 +82,28 @@ export const STADIUMS: readonly StadiumSpec[] = [
     name: 'Parque Atardecer',
     blurb: 'La hora en que todo sale lindo.',
     theme: {
-      skyTop: '#5a55c9',
-      skyMid: '#ff9b7d',
-      horizon: '#ffdc94',
-      sun: '#ffc07a',
-      sunPower: 3.3,
-      sunDir: [-24, 13, 9],
-      hemiSky: '#ffd0c8',
-      hemiGround: '#d6b99a',
+      skyTop: '#5f6a9f',
+      skyMid: '#d9a08f',
+      horizon: '#efcf9f',
+      sun: '#ffbe85',
+      sunPower: 2.75,
+      sunDir: [-23, 13, 10],
+      hemiSky: '#d9c3cf',
+      hemiGround: '#a8978a',
       hemiPower: 1.15,
-      env: 0.5,
-      exposure: 1.02,
-      grassLight: '#86c04a',
-      grassDark: '#69a83f',
+      env: 0.38,
+      exposure: 1.0,
+      grassLight: '#4c8a4a',
+      grassDark: '#3f7a40',
       night: false,
-      cloud: '#ffd6c2',
-      far: '#a7a55e',
+      cloud: '#eec7b2',
+      far: '#978a78',
+      haze: [20, 165],
     },
-    seats: ['#ff7a8a', '#ffb347', '#7f6be0'],
-    roof: '#fff0dc',
-    rows: [10, 8, 7],
+    seats: ['#6b6275', '#62596c'],
+    walls: '#998d92',
+    roof: '#7b7180',
+    rows: [9, 7, 7],
     barrio: false,
   },
   {
@@ -102,26 +111,28 @@ export const STADIUMS: readonly StadiumSpec[] = [
     name: 'La Caldera',
     blurb: 'De noche, con las luces prendidas, tiembla.',
     theme: {
-      skyTop: '#0c1546',
-      skyMid: '#26348c',
-      horizon: '#6a5fc4',
-      sun: '#f0f5ff',
-      sunPower: 3.0,
-      sunDir: [-12, 26, 16],
-      hemiSky: '#93a4ff',
-      hemiGround: '#5a6aa0',
-      hemiPower: 0.95,
-      env: 0.38,
-      exposure: 1.04,
-      grassLight: '#58bd52',
-      grassDark: '#41a346',
+      skyTop: '#0b1430',
+      skyMid: '#1a2850',
+      horizon: '#34436f',
+      sun: '#eef3ff',
+      sunPower: 2.6,
+      sunDir: [-11, 24, 15],
+      hemiSky: '#8c9dd0',
+      hemiGround: '#5b6680',
+      hemiPower: 1.0,
+      env: 0.32,
+      exposure: 1.02,
+      grassLight: '#33864f',
+      grassDark: '#2a7544',
       night: true,
-      cloud: '#5c66b8',
-      far: '#2c4a78',
+      cloud: '#3f4b78',
+      far: '#26375a',
+      haze: [26, 190],
     },
-    seats: ['#5b5bf0', '#ff5a7a', '#ffc93c'],
-    roof: '#2b2f6e',
-    rows: [12, 9, 8],
+    seats: ['#36436a', '#2f3b5f'],
+    walls: '#4c587c',
+    roof: '#2a3455',
+    rows: [11, 8, 8],
     barrio: false,
   },
 ];

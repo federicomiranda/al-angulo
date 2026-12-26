@@ -45,6 +45,11 @@ export const ICONS = {
   shirt: svg('<path d="M8 4L3 7l2 4 2-1v10h10V10l2 1 2-4-5-3a4 4 0 01-8 0z" fill="currentColor"/>'),
   wind: svg('<path d="M3 9h11a2.7 2.7 0 10-2.7-2.700M3 14h15a2.7 2.7 0 11-2.7 2.7"/>'),
   arrow: svg('<path d="M12 20V5M6 10.500L12 4.500l6 6" stroke-width="3.6"/>'),
+  lift: svg('<path d="M12 20V5M6 10.500L12 4.500l6 6" stroke-width="3.4"/>'),
+  dip: svg('<path d="M12 4v15M6 13.500l6 6 6-6" stroke-width="3.4"/>'),
+  curveLeft: svg('<path d="M17 21c2.500-7-1-13.500-10-14.500M11.500 2.500L6.500 6.500l4.500 4.800" stroke-width="3"/>'),
+  curveRight: svg('<path d="M7 21C4.500 14 8 7.500 17 6.500M12.500 2.500l5 4-4.500 4.800" stroke-width="3"/>'),
+  hand: svg('<path d="M9 11.500V4.700a1.900 1.900 0 013.800 0v5.600l4.600 1a2.600 2.600 0 012 2.900l-.6 4.200A3.600 3.600 0 0115.200 21.500h-2.600a4 4 0 01-3-1.400l-4.300-5.100a1.700 1.700 0 012.500-2.300z" fill="#fff" stroke="#1d2f38" stroke-width="1.700"/>', '2 1 20 22'),
   retry: svg('<path d="M19 12a7 7 0 11-2.2-5.100M19 3.500V8h-4.5"/>'),
 } as const;
 

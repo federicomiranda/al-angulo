@@ -1,33 +1,19 @@
 import type { App } from '../../app';
 import { CUP_PRIZES, ROUND_NAMES, myMatch, rivalOf, winnerOf, type CupState } from '../../game/cup';
-import { TEAMS, teamById, type Team } from '../../game/data/teams';
+import { TEAMS, rivalKit, teamById } from '../../game/data/teams';
 import { button, h } from '../dom';
 import { coins, jersey } from '../widgets';
 import { backBar } from './result';
 
-export function teamScreen(app: App): Promise<string | null> {
+/** Picks a national team, for the cup or for the career. */
+export function teamScreen(app: App, title = 'Elegí tu selección', cta: (name: string) => string = (n) => `Jugar con ${n}`): Promise<string | null> {
   let selected = app.save.data.team;
-  let kind: Team['kind'] = teamById(selected).kind;
   return app.ask<string | null>((done) => {
-    const grid = h('div.teams', { role: 'listbox', 'aria-label': 'Equipos' });
-    const cta = h('div.sticky');
-    const toggle = h('div.tabs.two');
+    const grid = h('div.teams', { role: 'listbox', 'aria-label': 'Selecciones' });
+    const footer = h('div.sticky');
     const render = (): void => {
-      toggle.replaceChildren(
-        ...(['seleccion', 'club'] as const).map((k) =>
-          button(k === 'seleccion' ? 'Selecciones' : 'Clubes', {
-            cls: `tab${k === kind ? ' on' : ''}`,
-            onTap: () => {
-              app.stage.audio.tick();
-              kind = k;
-              if (teamById(selected).kind !== k) selected = TEAMS.find((t) => t.kind === k)!.id;
-              render();
-            },
-          }),
-        ),
-      );
       grid.replaceChildren(
-        ...TEAMS.filter((t) => t.kind === kind).map((t) => {
+        ...TEAMS.map((t) => {
           const b = button([jersey(t.kit), h('span', t.name)], {
             cls: `team${t.id === selected ? ' on' : ''}`,
             onTap: () => {
@@ -41,8 +27,8 @@ export function teamScreen(app: App): Promise<string | null> {
           return b;
         }),
       );
-      cta.replaceChildren(
-        button(`Jugar con ${teamById(selected).name}`, {
+      footer.replaceChildren(
+        button(cta(teamById(selected).name), {
           cls: 'sol wide',
           onTap: () => {
             app.stage.audio.tap();
@@ -52,7 +38,7 @@ export function teamScreen(app: App): Promise<string | null> {
       );
     };
     render();
-    return h('div.panel-screen', backBar(app, 'Elegí equipo', () => done(null)), h('div.panel', toggle, grid, cta));
+    return h('div.panel-screen', backBar(app, title, () => done(null)), h('div.panel', grid, footer));
   });
 }
 
@@ -92,7 +78,7 @@ export function bracketScreen(app: App, cup: CupState): Promise<'play' | 'back' 
         )
       : h(
           'div.next-tie',
-          h('div.versus', h('span', jersey(me.kit, 'big'), h('b', me.name)), h('em', 'vs'), h('span', jersey(rival.kit, 'big'), h('b', rival.name))),
+          h('div.versus', h('span', jersey(me.kit, 'big'), h('b', me.name)), h('em', 'vs'), h('span', jersey(rivalKit(me.kit, rival), 'big'), h('b', rival.name))),
           h('div.prize', 'Premio', coins(CUP_PRIZES[cup.round]!)),
           button(`Jugar ${ROUND_NAMES[cup.round]!.toLowerCase()}`, {
             cls: 'sol wide',

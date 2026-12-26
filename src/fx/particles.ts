@@ -16,6 +16,7 @@ import {
   type Camera,
 } from 'three';
 import { pick, range, type V3 } from '../core/math';
+import { AimArrow } from './aimArrow';
 
 const MAX = 520;
 const PARTY = ['#ff4d4d', '#ffd02e', '#39b6ff', '#5fd45f', '#ff7fc0', '#ffffff', '#9b6bff'];
@@ -87,7 +88,7 @@ export class Particles {
 
   turf(at: V3, dir: V3, n = 16): void {
     for (let i = 0; i < n; i++) {
-      this.spawn(at.x, 0.05, at.z, dir.x * range(0.05, 0.16) + range(-1, 1), range(1.2, 3.4), dir.z * range(0.05, 0.16) + range(-1, 1), range(0.03, 0.07), range(0.05, 0.1), range(0.4, 0.8), 1.2, 9, pick(['#5cb93f', '#79cf4b', '#4a9a38', '#8a6a3f']));
+      this.spawn(at.x, 0.05, at.z, dir.x * range(0.05, 0.16) + range(-1, 1), range(1.2, 3.4), dir.z * range(0.05, 0.16) + range(-1, 1), range(0.03, 0.07), range(0.05, 0.1), range(0.4, 0.8), 1.2, 9, pick(['#3f9a4f', '#5bb063', '#2f7d40', '#7a5f3c']));
     }
   }
 
@@ -201,14 +202,14 @@ export class Trail {
   }
 }
 
-const DOTS = 9;
+const DOTS = 11;
 
 /** Dotted hint of the first stretch of the flight, never the landing spot. */
 export class PreviewDots {
   readonly mesh: InstancedMesh<SphereGeometry, MeshBasicMaterial>;
   private readonly o = new Object3D();
   constructor() {
-    this.mesh = new InstancedMesh(new SphereGeometry(0.055, 10, 8), new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.92 }), DOTS);
+    this.mesh = new InstancedMesh(new SphereGeometry(0.062, 10, 8), new MeshBasicMaterial({ color: '#fff3b8', transparent: true, opacity: 0.96, fog: false, toneMapped: false }), DOTS);
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
   }
@@ -238,7 +239,8 @@ export class Effects {
   readonly particles = new Particles();
   readonly trail = new Trail();
   readonly dots = new PreviewDots();
+  readonly arrow = new AimArrow();
   constructor() {
-    this.group.add(this.particles.mesh, this.trail.mesh, this.dots.mesh);
+    this.group.add(this.particles.mesh, this.trail.mesh, this.dots.mesh, this.arrow.group);
   }
 }

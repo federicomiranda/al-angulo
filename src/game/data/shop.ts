@@ -1,6 +1,6 @@
-import { BASE_STATS, type ShotStats } from '../../input/curve';
+import { BASE_STATS, type ShotStats } from '../../input/kick';
 import { STADIUMS } from '../../world/themes';
-import type { Kit } from './teams';
+import { teamById, type Kit } from './teams';
 
 export interface BallDesign {
   style: 'classic' | 'star' | 'swirl' | 'beach' | 'patches';
@@ -22,24 +22,37 @@ export type BootItem = Item & { color: string; stats: ShotStats };
 export type BallItem = Item & { design: BallDesign };
 export type StadiumItem = Item;
 
-const k = (pattern: Kit['pattern'], base: string, second: string, shorts: string, socks: string, number = '#ffffff'): Kit => ({
+const k = (pattern: Kit['pattern'], base: string, second: string, shorts: string, socks: string, number: string, trim: string): Kit => ({
   pattern,
   base,
   second,
   shorts,
   socks,
   number,
+  trim,
 });
 
+const HOME = 'debut';
+const AWAY = 'celeste';
+
+/** The first two follow the player's national team. The rest are special editions. */
 export const KITS: readonly KitItem[] = [
-  { id: 'debut', name: 'Debut', blurb: 'La primera, la de siempre.', price: 0, division: 0, kit: k('sash', '#ffffff', '#ff5a4d', '#16324f', '#ffffff', '#16324f') },
-  { id: 'celeste', name: 'Cielo de barrio', blurb: 'Bastones celestes, corazón grande.', price: 120, division: 0, kit: k('stripes', '#ffffff', '#5cc0f5', '#16324f', '#5cc0f5', '#16324f') },
-  { id: 'girasol', name: 'Girasol', blurb: 'Se ve desde la otra tribuna.', price: 220, division: 1, kit: k('rays', '#ffd02e', '#ffb300', '#7a4a1c', '#ffd02e', '#7a4a1c') },
-  { id: 'damero', name: 'Damero', blurb: 'Jaque al arquero.', price: 320, division: 1, kit: k('checks', '#ff6fa8', '#ffffff', '#4a1f5c', '#ff6fa8', '#4a1f5c') },
-  { id: 'menta', name: 'Menta granizada', blurb: 'La más fresca del vestuario.', price: 420, division: 2, kit: k('hoops', '#3ddbb0', '#ffffff', '#0f4d4a', '#3ddbb0', '#0f4d4a') },
-  { id: 'relampago', name: 'Relámpago', blurb: 'Pega primero y pega fuerte.', price: 600, division: 3, kit: k('chevron', '#5b3df0', '#ffe14d', '#2a1a7a', '#5b3df0', '#ffe14d') },
-  { id: 'dorada', name: 'La Dorada', blurb: 'Para los que ya ganaron todo.', price: 1200, division: 4, kit: k('pinstripes', '#e8b53a', '#8a5a10', '#20232c', '#e8b53a', '#20232c') },
+  { id: HOME, name: 'Titular', blurb: 'La primera de tu selección.', price: 0, division: 0, kit: teamById('arg').kit },
+  { id: AWAY, name: 'Suplente', blurb: 'La alternativa, para salir de visitante.', price: 120, division: 0, kit: teamById('arg').away },
+  { id: 'girasol', name: 'Girasol', blurb: 'Se ve desde la otra tribuna.', price: 220, division: 1, kit: k('rays', '#f6c22f', '#eeb01f', '#5a3a1c', '#f6c22f', '#5a3a1c', '#5a3a1c') },
+  { id: 'damero', name: 'Damero', blurb: 'Jaque al arquero.', price: 320, division: 1, kit: k('checks', '#f3f0ea', '#2c2f3a', '#2c2f3a', '#f3f0ea', '#d8433b', '#d8433b') },
+  { id: 'menta', name: 'Menta granizada', blurb: 'La más fresca del vestuario.', price: 420, division: 2, kit: k('hoops', '#4cc7a8', '#f3fbf7', '#124a48', '#4cc7a8', '#124a48', '#124a48') },
+  { id: 'relampago', name: 'Relámpago', blurb: 'Pega primero y pega fuerte.', price: 600, division: 3, kit: k('sash', '#3b2f8c', '#f4cf4a', '#241c5a', '#3b2f8c', '#ffffff', '#f4cf4a') },
+  { id: 'dorada', name: 'La Dorada', blurb: 'Para los que ya ganaron todo.', price: 1200, division: 4, kit: k('pinstripes', '#d9aa3c', '#b98a24', '#1c1d22', '#1c1d22', '#1c1d22', '#1c1d22') },
 ];
+
+/** Shirt behind a locker item, for whoever plays with that national team. */
+export function lockerKit(id: string, team: string): Kit {
+  const t = teamById(team);
+  if (id === HOME) return t.kit;
+  if (id === AWAY) return t.away;
+  return (KITS.find((x) => x.id === id) ?? KITS[0]!).kit;
+}
 
 export const BOOTS: readonly BootItem[] = [
   { id: 'lona', name: 'De lona', blurb: 'Un clásico del recreo.', price: 0, division: 0, color: '#ffffff', stats: BASE_STATS },

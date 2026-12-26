@@ -57,6 +57,7 @@ export class LevelBoard {
   private readonly value = h('b.score');
   private readonly bar = h('i');
   private readonly balls = h('span.balls');
+  private readonly bonus = icon('star', 'bonus');
 
   constructor(
     title: string,
@@ -64,11 +65,12 @@ export class LevelBoard {
     private readonly unit: string,
     private readonly kicks: number,
   ) {
-    this.el.append(h('div.level-title', title), h('div.level-row', this.value, h('span.track', this.bar)), this.balls);
+    this.el.append(h('div.level-title', title, this.bonus), h('div.level-row', this.value, h('span.track', this.bar)), this.balls);
     this.update(0, kicks);
   }
 
-  update(score: number, left: number): void {
+  update(score: number, left: number, bonus = false): void {
+    this.bonus.classList.toggle('on', bonus);
     this.value.textContent = `${score}/${this.target} ${this.unit}`;
     this.bar.style.transform = `scaleX(${Math.min(1, score / this.target)})`;
     this.balls.replaceChildren(...Array.from({ length: this.kicks }, (_, i) => h('i', { class: i < left ? 'on' : '' })));

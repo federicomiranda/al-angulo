@@ -32,18 +32,31 @@ export function grassTexture(light: string, dark: string): Texture {
   ctx.fillRect(0, 0, S, S);
   ctx.fillStyle = dark;
   ctx.fillRect(0, 0, S, S / 2);
-  // A second, softer pass of the mower crossing the first one.
-  ctx.globalAlpha = 0.055;
-  ctx.fillStyle = '#fbffd0';
-  ctx.fillRect(0, 0, S / 2, S);
-  ctx.globalAlpha = 1;
+  // Broad, very faint patches: a real pitch is never one flat colour.
+  for (let i = 0; i < 26; i++) {
+    const x = rng() * S;
+    const y = rng() * S;
+    const r = range(90, 220, rng);
+    const tone = rng() > 0.5 ? '210,230,150' : '6,46,30';
+    for (const [ox, oy] of [
+      [0, 0],
+      [x > S / 2 ? -S : S, 0],
+      [0, y > S / 2 ? -S : S],
+    ] as const) {
+      const g = ctx.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+      g.addColorStop(0, `rgba(${tone},.045)`);
+      g.addColorStop(1, `rgba(${tone},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, S, S);
+    }
+  }
   for (let i = 0; i < 15000; i++) {
     const x = rng() * S;
     const y = rng() * S;
-    const l = range(5, 15, rng);
+    const l = range(5, 14, rng);
     const lightBlade = rng() > 0.5;
-    ctx.strokeStyle = lightBlade ? `rgba(214,255,140,${range(0.05, 0.2, rng)})` : `rgba(8,74,30,${range(0.05, 0.2, rng)})`;
-    ctx.lineWidth = range(1, 2.4, rng);
+    ctx.strokeStyle = lightBlade ? `rgba(176,214,128,${range(0.03, 0.13, rng)})` : `rgba(6,42,26,${range(0.04, 0.15, rng)})`;
+    ctx.lineWidth = range(1, 2.2, rng);
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.quadraticCurveTo(x + range(-3, 3, rng), y - l * 0.5, x + range(-5, 5, rng), y - l);
@@ -83,7 +96,7 @@ export function netTexture(): Texture {
 }
 
 /** Paints a shirt pattern inside a rectangle. Used by the 3D kits and the UI icons. */
-export function paintKit(ctx: Ctx, x: number, y: number, w: number, h: number, kit: Kit): void {
+export function paintKit(ctx: Ctx, x: number, y: number, w: number, h: number, kit: Kit, back = false): void {
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
@@ -98,10 +111,10 @@ export function paintKit(ctx: Ctx, x: number, y: number, w: number, h: number, k
       break;
     }
     case 'pinstripes':
-      for (let i = 1; i < 10; i++) ctx.fillRect(x + (w * i) / 10 - w * 0.008, y, w * 0.016, h);
+      for (let i = 1; i < 12; i++) ctx.fillRect(x + (w * i) / 12 - w * 0.007, y, w * 0.014, h);
       break;
     case 'hoops':
-      for (let i = 1; i < 7; i += 2) ctx.fillRect(x, y + (h * i) / 7, w, h / 7);
+      for (let i = 1; i < 9; i += 2) ctx.fillRect(x, y + (h * i) / 9, w, h / 9);
       break;
     case 'band':
       ctx.fillRect(x, y + h * 0.4, w, h * 0.24);
@@ -122,7 +135,7 @@ export function paintKit(ctx: Ctx, x: number, y: number, w: number, h: number, k
     case 'checks': {
       const n = 6;
       for (let i = 0; i < n; i++)
-        for (let j = 0; j < n; j++) if ((i + j) % 2) ctx.fillRect(x + (w * i) / n, y + (h * j) / n, w / n + 0.5, h / n + 0.5);
+        for (let j = 0; j < n + 1; j++) if ((i + j) % 2) ctx.fillRect(x + (w * i) / n, y + (h * j) / (n + 1), (w / n) * 1.01, (h / (n + 1)) * 1.01);
       break;
     }
     case 'chevron':
@@ -151,64 +164,127 @@ export function paintKit(ctx: Ctx, x: number, y: number, w: number, h: number, k
       }
       break;
     }
+    case 'flag':
+      // Three ribbons that dip in the middle of the chest.
+      if (back || !kit.ribbons) break;
+      kit.ribbons.forEach((c, i) => {
+        const top = y + h * (0.32 + i * 0.065);
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.moveTo(x, top - h * 0.05);
+        ctx.lineTo(x + w / 2, top + h * 0.05);
+        ctx.lineTo(x + w, top - h * 0.05);
+        ctx.lineTo(x + w, top + h * 0.017);
+        ctx.lineTo(x + w / 2, top + h * 0.117);
+        ctx.lineTo(x, top + h * 0.017);
+        ctx.fill();
+      });
+      break;
     case 'solid':
       break;
   }
   ctx.restore();
 }
 
-/**
- * Shirt atlas: front on the left half, back (with number) on the right, and a
- * white strip at the bottom for the vertex-coloured parts.
- */
-export function kitTexture(kit: Kit, number: number, hero: boolean): Texture {
-  const H = hero ? 512 : 256;
-  const { el, ctx } = canvas(H * 2, H);
-  const body = H * 0.9;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, H * 2, H);
-  paintKit(ctx, 0, 0, H, body, kit);
-  paintKit(ctx, H, 0, H, body, kit);
+/** Vertical bands of the kit atlas, in texture coordinates. */
+export const ATLAS = { white: 0.04, sleeve: [0.1, 0.36], shirt: [0.36, 1] } as const;
+/** Real size of the shirt in metres: keeps numbers from stretching. */
+const SHIRT = { w: 0.554, h: 0.62 };
+const NUMBER_FONT = '900 100px "Asap Variable", "Arial Black", sans-serif';
 
-  // Collar and hem.
-  ctx.fillStyle = kit.pattern === 'solid' ? kit.second : kit.number;
-  ctx.globalAlpha = 0.9;
-  ctx.fillRect(0, body * 0.94, H * 2, body * 0.06);
-  ctx.globalAlpha = 1;
-
-  const text = (n: string, cx: number, cy: number, size: number): void => {
-    ctx.font = `${size}px Chango, "Arial Black", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = size * 0.2;
-    ctx.strokeStyle = outlineFor(kit);
-    ctx.strokeText(n, cx, cy);
-    ctx.fillStyle = kit.number;
-    ctx.fillText(n, cx, cy);
-  };
-  text(String(number), H * 1.5, body * 0.5, H * 0.46);
-  text(String(number), H * 0.5 + H * 0.14, body * 0.34, H * 0.15);
-
-  // Toy badge on the chest.
-  ctx.fillStyle = kit.number;
-  ctx.beginPath();
-  ctx.arc(H * 0.5 - H * 0.15, body * 0.34, H * 0.055, 0, 7);
-  ctx.fill();
-  ctx.fillStyle = kit.base;
-  ctx.beginPath();
-  ctx.arc(H * 0.5 - H * 0.15, body * 0.34, H * 0.028, 0, 7);
-  ctx.fill();
-  return toTexture(el, false, 4);
+/** Digits centred on a point. `size` is the height of the figures. */
+function drawNumber(ctx: Ctx, n: string, x: number, y: number, size: number, ink: string, edge: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.font = NUMBER_FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  const m = ctx.measureText('0');
+  const tall = m.actualBoundingBoxAscent || 70;
+  const k = size / tall;
+  ctx.scale(k * (n.length > 1 ? 0.92 : 1), k);
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+  ctx.lineWidth = 13;
+  ctx.strokeStyle = edge;
+  ctx.strokeText(n, 0, tall / 2);
+  ctx.fillStyle = ink;
+  ctx.fillText(n, 0, tall / 2);
+  ctx.restore();
 }
 
-const isLight = (hex: string): boolean => {
+/** Toy crest: nobody's badge in particular. */
+function drawBadge(ctx: Ctx, x: number, y: number, r: number, kit: Kit): void {
+  ctx.beginPath();
+  ctx.moveTo(x - r, y - r);
+  ctx.lineTo(x + r, y - r);
+  ctx.lineTo(x + r, y + r * 0.2);
+  ctx.quadraticCurveTo(x + r * 0.9, y + r, x, y + r * 1.4);
+  ctx.quadraticCurveTo(x - r * 0.9, y + r, x - r, y + r * 0.2);
+  ctx.closePath();
+  ctx.fillStyle = kit.number;
+  ctx.fill();
+  ctx.fillStyle = contrast(kit.number);
+  ctx.beginPath();
+  ctx.arc(x, y - r * 0.02, r * 0.42, 0, 7);
+  ctx.fill();
+}
+
+/**
+ * Shirt atlas: front on the left half, back on the right, the sleeves in a band
+ * under them, and white at the bottom for the vertex-coloured parts.
+ */
+export function kitTexture(kit: Kit, number: number, hero: boolean): Texture {
+  const H = hero ? 1024 : 512;
+  const { el, ctx } = canvas(H * 2, H);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, H * 2, H);
+
+  const kx = H / SHIRT.w;
+  const ky = (H * (ATLAS.shirt[1] - ATLAS.shirt[0])) / SHIRT.h;
+  const edge = outlineFor(kit);
+  for (const back of [false, true]) {
+    // From here on everything is drawn in metres.
+    ctx.setTransform(kx, 0, 0, ky, back ? H : 0, 0);
+    paintKit(ctx, 0, 0, SHIRT.w, SHIRT.h, kit, back);
+    ctx.fillStyle = kit.trim === kit.base ? tint(kit.base, -0.12) : kit.trim;
+    ctx.fillRect(0, SHIRT.h - 0.022, SHIRT.w, 0.022);
+    const mid = SHIRT.w / 2;
+    if (back) drawNumber(ctx, String(number), mid, 0.31, 0.225, kit.number, edge);
+    else {
+      drawBadge(ctx, mid + 0.088, 0.2, 0.021, kit);
+      if (kit.pattern !== 'flag') drawNumber(ctx, String(number), mid, 0.3, 0.085, kit.number, edge);
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  const top = H * (1 - ATLAS.sleeve[1]);
+  const tall = H * (ATLAS.sleeve[1] - ATLAS.sleeve[0]);
+  for (const x of [0, H]) {
+    const wraps = kit.pattern === 'stripes' || kit.pattern === 'checks' || kit.pattern === 'pinstripes';
+    if (wraps) paintKit(ctx, x, top, H, tall, kit);
+    else {
+      ctx.fillStyle = kit.base;
+      ctx.fillRect(x, top, H, tall);
+    }
+  }
+  return toTexture(el, false, 8);
+}
+
+const channels = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1), 16);
-  return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 > 140;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
+const isLight = (hex: string): boolean => {
+  const [r, g, b] = channels(hex);
+  return r * 0.3 + g * 0.59 + b * 0.11 > 140;
+};
+const contrast = (hex: string): string => (isLight(hex) ? '#1c2434' : '#ffffff');
+const tint = (hex: string, k: number): string => `rgb(${channels(hex).map((v) => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)).join(',')})`;
 const outlineFor = (kit: Kit): string => {
-  if (isLight(kit.number)) return isLight(kit.base) ? '#1c2a4a' : kit.base;
-  return isLight(kit.base) ? kit.base : '#ffffff';
+  // On plain shirts the outline melts into the cloth and leaves a clean figure.
+  if (kit.pattern === 'solid' || kit.pattern === 'rays' || kit.pattern === 'flag') return kit.base;
+  return isLight(kit.number) ? '#1c2434' : '#ffffff';
 };
 
 export interface AdSpec {
@@ -218,15 +294,16 @@ export interface AdSpec {
   accent: string;
 }
 
+/** Quiet boards. The first one is blank: it goes right behind the goal. */
 export const ADS: readonly AdSpec[] = [
-  { text: 'YERBA LA GAMBETA', bg: '#0f8a4a', fg: '#fff4c9', accent: '#ffd02e' },
-  { text: 'ALFAJORES RULO', bg: '#7b3fe4', fg: '#ffffff', accent: '#ffb84d' },
-  { text: 'PIZZERÍA LA MUZZA', bg: '#e8323c', fg: '#ffffff', accent: '#ffd02e' },
-  { text: 'GOLAZO PARTY', bg: '#ffd02e', fg: '#16324f', accent: '#ff4d4d' },
-  { text: 'CHORI AL PASO', bg: '#ff7f1f', fg: '#ffffff', accent: '#16324f' },
-  { text: 'KIOSCO EL TRÉBOL', bg: '#12a8e0', fg: '#ffffff', accent: '#c8ff5c' },
-  { text: 'DULCE DE LECHE DOÑA PETA', bg: '#fff0d6', fg: '#8a4a1c', accent: '#e8323c' },
-  { text: 'REMISES EL RAYO', bg: '#16324f', fg: '#ffffff', accent: '#ffd02e' },
+  { text: '', bg: '#26343c', fg: '#a9b6b8', accent: '#26343c' },
+  { text: 'YERBA LA GAMBETA', bg: '#24403a', fg: '#b7c7ba', accent: '#4d6d5f' },
+  { text: 'ALFAJORES RULO', bg: '#353448', fg: '#bdbccb', accent: '#5b5a76' },
+  { text: 'AL ÁNGULO', bg: '#26343c', fg: '#d9d3bd', accent: '#8a7d4f' },
+  { text: 'CHORI AL PASO', bg: '#453a35', fg: '#cbbfb2', accent: '#7a6151' },
+  { text: 'KIOSCO EL TRÉBOL', bg: '#28404a', fg: '#b4c5ca', accent: '#4f7079' },
+  { text: 'PIZZERÍA LA MUZZA', bg: '#44333a', fg: '#cdbcbe', accent: '#75535c' },
+  { text: 'REMISES EL RAYO', bg: '#2b3444', fg: '#b6bfcd', accent: '#54627c' },
 ];
 
 /** Every ad takes one 1/8 strip of the atlas. */
@@ -239,31 +316,25 @@ export function adsTexture(): Texture {
     const y = i * row;
     ctx.fillStyle = ad.bg;
     ctx.fillRect(0, y, W, row);
-    ctx.fillStyle = ad.accent;
-    for (const s of [0, 1]) {
-      ctx.beginPath();
-      ctx.arc(s * W, y + row / 2, row * 0.62, 0, 7);
-      ctx.fill();
-    }
+    if (!ad.text) return;
     ctx.fillStyle = ad.fg;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    let size = row * 0.62;
-    ctx.font = `${size}px Chango, "Arial Black", sans-serif`;
-    const max = W - row * 1.7;
+    ctx.font = `800 ${row * 0.44}px "Asap Variable", sans-serif`;
+    ctx.letterSpacing = `${row * 0.05}px`;
     const w = ctx.measureText(ad.text).width;
-    if (w > max) size *= max / w;
-    ctx.font = `${size}px Chango, "Arial Black", sans-serif`;
     ctx.fillText(ad.text, W / 2, y + row * 0.53);
+    ctx.fillStyle = ad.accent;
+    for (const s of [-1, 1]) ctx.fillRect(W / 2 + s * (w / 2 + row * 0.62) - row * 0.28, y + row * 0.47, row * 0.56, row * 0.07);
   });
   return toTexture(el, false, 8);
 }
 
 export const TRAPOS: readonly AdSpec[] = [
-  { text: 'DEL POTRERO A LA GLORIA', bg: '#ffffff', fg: '#1f6fd0', accent: '#6cc5f5' },
-  { text: 'ALENTAR O ALENTAR', bg: '#ffd02e', fg: '#16324f', accent: '#ff4d4d' },
-  { text: 'LA 12 Y MEDIA', bg: '#e8323c', fg: '#ffffff', accent: '#ffd02e' },
-  { text: 'BARRIO GOLAZO PRESENTE', bg: '#16324f', fg: '#ffffff', accent: '#39b6ff' },
+  { text: 'DEL POTRERO A LA GLORIA', bg: '#cfd6d6', fg: '#46627a', accent: '#8fb0c2' },
+  { text: 'ALENTAR O ALENTAR', bg: '#566a78', fg: '#d5dad6', accent: '#7f97a5' },
+  { text: 'LA 12 Y MEDIA', bg: '#cfc8b6', fg: '#6a5146', accent: '#a8937c' },
+  { text: 'EL ÁNGULO ES NUESTRO', bg: '#4c5b6b', fg: '#d5dad6', accent: '#8fb0c2' },
 ];
 
 export function traposTexture(): Texture {
@@ -276,12 +347,12 @@ export function traposTexture(): Texture {
     ctx.fillStyle = t.bg;
     ctx.fillRect(0, y, W, row);
     ctx.fillStyle = t.accent;
-    ctx.fillRect(0, y, W, row * 0.14);
-    ctx.fillRect(0, y + row * 0.86, W, row * 0.14);
-    let size = row * 0.4;
+    ctx.fillRect(0, y, W, row * 0.12);
+    ctx.fillRect(0, y + row * 0.88, W, row * 0.12);
+    let size = row * 0.34;
     ctx.font = `${size}px Chango, "Arial Black", sans-serif`;
     const w = ctx.measureText(t.text).width;
-    if (w > W * 0.92) size *= (W * 0.92) / w;
+    if (w > W * 0.88) size *= (W * 0.88) / w;
     ctx.font = `${size}px Chango, "Arial Black", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -311,34 +382,60 @@ export function jerseyIcon(kit: Kit, number?: number): string {
   if (hit) return hit;
   const S = 160;
   const { el, ctx } = canvas(S, S);
+  const body = 'M52 15 L36 23 L36 138 Q36 146 44 146 L116 146 Q124 146 124 138 L124 23 L108 15 Q80 36 52 15 Z';
+  const sleeve = 'M40 21 L22 30 Q8 38 6 54 L4 70 Q4 76 10 77 L32 82 L40 66 Z';
   const shape = new Path2D(
-    'M52 16 L22 30 Q8 38 6 54 L4 70 Q4 76 10 77 L32 82 L36 74 L36 138 Q36 146 44 146 L116 146 Q124 146 124 138 L124 74 L128 82 L150 77 Q156 76 156 70 L154 54 Q152 38 138 30 L108 16 Q80 38 52 16 Z',
+    'M52 15 L22 30 Q8 38 6 54 L4 70 Q4 76 10 77 L32 82 L36 74 L36 138 Q36 146 44 146 L116 146 Q124 146 124 138 L124 74 L128 82 L150 77 Q156 76 156 70 L154 54 Q152 38 138 30 L108 15 Q80 36 52 15 Z',
   );
+  const flipped = (d: () => void): void => {
+    ctx.save();
+    ctx.translate(S, 0);
+    ctx.scale(-1, 1);
+    d();
+    ctx.restore();
+  };
+  const arm = (): void => {
+    ctx.save();
+    ctx.clip(new Path2D(sleeve));
+    ctx.translate(38, 22);
+    ctx.rotate(0.5);
+    if (kit.pattern === 'stripes' || kit.pattern === 'checks') paintKit(ctx, -46, -14, 62, 90, kit);
+    else {
+      ctx.fillStyle = kit.base;
+      ctx.fillRect(-60, -30, 120, 130);
+    }
+    ctx.restore();
+    // Cuff.
+    ctx.save();
+    ctx.clip(new Path2D(sleeve));
+    ctx.strokeStyle = kit.trim;
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.moveTo(0, 74);
+    ctx.lineTo(40, 83);
+    ctx.stroke();
+    ctx.restore();
+  };
+  arm();
+  flipped(arm);
   ctx.save();
-  ctx.clip(shape);
-  paintKit(ctx, 30, 14, 100, 134, kit);
-  ctx.fillStyle = kit.pattern === 'solid' || kit.pattern === 'band' ? kit.base : kit.second;
-  if (kit.pattern === 'sash' || kit.pattern === 'chevron') ctx.fillStyle = kit.base;
-  ctx.fillRect(0, 0, 34, S);
-  ctx.fillRect(126, 0, 34, S);
-  ctx.fillStyle = 'rgba(0,0,0,.14)';
-  ctx.fillRect(32, 40, 3, 110);
-  ctx.fillRect(125, 40, 3, 110);
+  ctx.clip(new Path2D(body));
+  paintKit(ctx, 36, 14, 88, 134, kit);
+  ctx.fillStyle = 'rgba(10,20,30,.1)';
+  ctx.fillRect(34, 70, 5, 80);
+  ctx.fillRect(121, 70, 5, 80);
+  ctx.strokeStyle = kit.trim;
+  ctx.lineWidth = 11;
+  ctx.beginPath();
+  ctx.moveTo(50, 13);
+  ctx.quadraticCurveTo(80, 36, 110, 13);
+  ctx.stroke();
   ctx.restore();
-  ctx.strokeStyle = '#16324f';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#1d2f38';
+  ctx.lineWidth = 5;
   ctx.lineJoin = 'round';
   ctx.stroke(shape);
-  if (number !== undefined) {
-    ctx.font = '52px Chango, "Arial Black", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 9;
-    ctx.strokeStyle = outlineFor(kit);
-    ctx.strokeText(String(number), 80, 92);
-    ctx.fillStyle = kit.number;
-    ctx.fillText(String(number), 80, 92);
-  }
+  if (number !== undefined) drawNumber(ctx, String(number), 80, 92, 46, kit.number, outlineFor(kit));
   const url = el.toDataURL();
   jerseyCache.set(key, url);
   return url;

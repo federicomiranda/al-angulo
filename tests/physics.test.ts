@@ -3,8 +3,8 @@ import { v3 } from '../src/core/math';
 import { BallSim, type BallEvent, type Capsule } from '../src/physics/ball';
 import { BALL_R, BAR_Y, NET_BOTTOM_D, POST_X } from '../src/physics/constants';
 import { NetCloth } from '../src/physics/net';
-import { flyTo, solveAim, solvePass } from '../src/physics/solver';
-import { shotSpin, BASE_STATS } from '../src/input/curve';
+import { flyTo, foresee, reachPlane, solveAim } from '../src/physics/solver';
+import { launchKick, spinVector } from '../src/input/kick';
 
 const run = (ball: BallSim, seconds: number): BallEvent['type'][] => {
   const seen: BallEvent['type'][] = [];
@@ -16,7 +16,7 @@ const run = (ball: BallSim, seconds: number): BallEvent['type'][] => {
 const shoot = (from: ReturnType<typeof v3>, to: ReturnType<typeof v3>, speed: number, curl = 0): BallSim => {
   const ball = new BallSim();
   ball.reset(from);
-  const spin = shotSpin(curl, 0.6, BASE_STATS);
+  const spin = spinVector(0, { top: 12, side: curl * 78 });
   ball.launch(solveAim(from, to, speed, spin, v3()).v, spin);
   return ball;
 };
@@ -44,7 +44,7 @@ describe('flight', () => {
       for (const x of [-3.2, 0, 3.2]) {
         for (const y of [0.4, 2.1]) {
           for (const curl of [-1, 0, 1]) {
-            const spin = shotSpin(curl, 0.6, BASE_STATS, dist);
+            const spin = spinVector(0, { top: 12, side: curl * 78 });
             const s = solveAim(v3(2, BALL_R, dist), v3(x, y, 0), 26, spin, v3(4, 0, 0));
             expect(s.reached, `${dist}m ${x},${y} curl ${curl}`).toBe(true);
             expect(Math.hypot(s.x - x, s.y - y)).toBeLessThan(0.06);
@@ -110,19 +110,30 @@ describe('ball against the world', () => {
     expect(ball.p.z).toBeGreaterThan(4.9);
   });
 
-  it('rolls a pass through its target', () => {
-    const ball = new BallSim();
+  it('foresees exactly what the ball will do, bounces included', () => {
     const from = v3(-4, BALL_R, 30);
-    const to = v3(3, BALL_R, 16);
-    const pass = solvePass(from, to, 6, 0);
-    ball.reset(from);
-    ball.launch(pass.v, pass.w);
-    let best = Infinity;
-    for (let i = 0; i < 240; i++) {
-      ball.update(1 / 60);
-      best = Math.min(best, Math.hypot(ball.p.x - to.x, ball.p.z - to.z));
+    for (const y of [-0.7, 0, 0.7]) {
+      const kick = launchKick({ power: 0.4, az: 0.3 }, { x: 0.4, y }, 0);
+      const path = foresee(from, kick.v, kick.w, v3(), 2);
+      const ball = new BallSim();
+      ball.reset(from);
+      ball.launch(kick.v, kick.w);
+      for (let i = 0; i < 120; i++) ball.update(1 / 60);
+      const end = path[path.length - 1]!;
+      expect(end.t).toBeCloseTo(2, 2);
+      expect(Math.hypot(end.x - ball.p.x, end.y - ball.p.y, end.z - ball.p.z)).toBeLessThan(0.05);
     }
-    expect(best).toBeLessThan(0.7);
+  });
+
+  it('knows where a ball that bounces crosses the line', () => {
+    const from = v3(0, BALL_R, 17);
+    const kick = launchKick({ power: 0.6, az: 0.1 }, { x: 0, y: 0.8 }, 0);
+    const end = reachPlane(0, from, kick.v, kick.w, v3());
+    expect(end.hit).toBe(true);
+    expect(end.y).toBeLessThan(0.6);
+    expect(end.x).toBeCloseTo(17 * Math.tan(0.1), 0);
+    const weak = launchKick({ power: 0.02, az: 0 }, { x: 0, y: 0.8 }, 0);
+    expect(reachPlane(0, from, weak.v, weak.w, v3(), 2).hit).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 import type { App } from '../../app';
 import { DIVISIONS } from '../../game/career';
-import { BALLS, BOOTS, KITS, STADIUM_ITEMS, type BallItem, type BootItem, type KitItem, type StadiumItem } from '../../game/data/shop';
+import { BALLS, BOOTS, KITS, STADIUM_ITEMS, lockerKit, type BallItem, type BootItem, type KitItem, type StadiumItem } from '../../game/data/shop';
 import type { Slot } from '../../game/save';
 import { stadiumById } from '../../world/themes';
 import { button, h, icon } from '../dom';
@@ -15,19 +15,19 @@ const TABS: { slot: Slot; label: string; items: readonly AnyItem[] }[] = [
 ];
 
 const bootSvg = (color: string): string =>
-  `<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M8 8h16c2 9 8 13 18 14 10 1 16 5 16 12v3H8z" fill="${color}" stroke="#16324f" stroke-width="4" stroke-linejoin="round"/><path d="M8 37h50" stroke="#fff" stroke-width="5"/><path d="M27 17l6-4M33 21l6-4" stroke="#16324f" stroke-width="3.5" stroke-linecap="round"/><path d="M14 42v3M26 42v3M42 42v3M53 42v3" stroke="#16324f" stroke-width="4" stroke-linecap="round"/></svg>`;
+  `<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M8 8h16c2 9 8 13 18 14 10 1 16 5 16 12v3H8z" fill="${color}" stroke="#1d2f38" stroke-width="4" stroke-linejoin="round"/><path d="M8 37h50" stroke="#fff" stroke-width="5"/><path d="M27 17l6-4M33 21l6-4" stroke="#1d2f38" stroke-width="3.5" stroke-linecap="round"/><path d="M14 42v3M26 42v3M42 42v3M53 42v3" stroke="#1d2f38" stroke-width="4" stroke-linecap="round"/></svg>`;
 
 const ballSvg = (b: BallItem): string =>
-  `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="${b.design.base}" stroke="#16324f" stroke-width="4"/><path d="M24 15l8 6-3 9H19l-3-9z" fill="${b.design.mark}"/><path d="M24 15V6M32 21l9-3M29 30l5 8M19 30l-5 8M16 21l-9-3" stroke="${b.design.style === 'classic' ? b.design.mark : b.design.extra}" stroke-width="3"/></svg>`;
+  `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="${b.design.base}" stroke="#1d2f38" stroke-width="4"/><path d="M24 15l8 6-3 9H19l-3-9z" fill="${b.design.mark}"/><path d="M24 15V6M32 21l9-3M29 30l5 8M19 30l-5 8M16 21l-9-3" stroke="${b.design.style === 'classic' ? b.design.mark : b.design.extra}" stroke-width="3"/></svg>`;
 
 const stadiumSvg = (id: string): string => {
   const s = stadiumById(id);
   const t = s.theme;
-  return `<svg viewBox="0 0 64 48" aria-hidden="true"><rect x="2" y="2" width="60" height="44" rx="9" fill="${t.skyMid}"/><path d="M2 22h60v10H2z" fill="${s.seats[0]}"/><path d="M22 22h20v10H22z" fill="${s.seats[1]}"/><path d="M2 32h60v5a9 9 0 01-9 9H11a9 9 0 01-9-9z" fill="${t.grassLight}"/><path d="M22 37v-9h20v9" fill="none" stroke="#fff" stroke-width="2.5"/><rect x="2" y="2" width="60" height="44" rx="9" fill="none" stroke="#16324f" stroke-width="4"/></svg>`;
+  return `<svg viewBox="0 0 64 48" aria-hidden="true"><rect x="2" y="2" width="60" height="44" rx="9" fill="${t.skyMid}"/><path d="M2 22h60v10H2z" fill="${s.seats[0]}"/><path d="M22 22h20v10H22z" fill="${s.seats[1]}"/><path d="M2 32h60v5a9 9 0 01-9 9H11a9 9 0 01-9-9z" fill="${t.grassLight}"/><path d="M22 37v-9h20v9" fill="none" stroke="#fff" stroke-width="2.5"/><rect x="2" y="2" width="60" height="44" rx="9" fill="none" stroke="#1d2f38" stroke-width="4"/></svg>`;
 };
 
-function thumb(slot: Slot, it: AnyItem): HTMLElement {
-  if (slot === 'kit') return jersey((it as KitItem).kit, 'big', 10);
+function thumb(slot: Slot, it: AnyItem, team: string): HTMLElement {
+  if (slot === 'kit') return jersey(lockerKit(it.id, team), 'big', 10);
   if (slot === 'boots') return h('span.thumb', { html: bootSvg((it as BootItem).color) });
   if (slot === 'ball') return h('span.thumb', { html: ballSvg(it as BallItem) });
   return h('span.thumb', { html: stadiumSvg(it.id) });
@@ -106,7 +106,7 @@ export function lockerScreen(app: App): Promise<void> {
           const mine = owned.includes(it.id);
           const locked = !mine && it.division > save.division;
           const b = button(
-            [thumb(tab.slot, it), h('small', it.name), mine ? (it.id === equipped ? h('span.tag.on', icon('check')) : null) : locked ? h('span.tag', icon('lock')) : h('span.price', it.price)],
+            [thumb(tab.slot, it, save.data.team), h('small', it.name), mine ? (it.id === equipped ? h('span.tag.on', icon('check')) : null) : locked ? h('span.tag', icon('lock')) : h('span.price', it.price)],
             {
               cls: `item${it.id === selected ? ' on' : ''}${locked ? ' locked' : ''}`,
               onTap: () => {

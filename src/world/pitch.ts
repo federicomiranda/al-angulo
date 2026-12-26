@@ -166,8 +166,8 @@ export class Pitch {
       const ox = range(-0.05, 0.05, rng);
       const oz = range(-0.05, 0.05, rng);
       const w = 0.017;
-      const h = range(0.055, 0.1, rng);
-      const lean = range(-0.035, 0.035, rng);
+      const h = range(0.034, 0.066, rng);
+      const lean = range(-0.022, 0.022, rng);
       p.push(ox - Math.cos(a) * w, 0, oz - Math.sin(a) * w);
       p.push(ox + Math.cos(a) * w, 0, oz + Math.sin(a) * w);
       p.push(ox + lean, h, oz + lean * 0.6);
@@ -195,10 +195,10 @@ export class Pitch {
           `vec3 transformed = vec3(position);
           vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
           float edge = 1.0 - smoothstep(${(PATCH * 0.6).toFixed(2)}, ${PATCH.toFixed(2)}, distance(root.xz, uCenter));
-          transformed.y *= edge;
-          vTip = clamp(position.y / 0.09, 0.0, 1.0);
+          transformed.y *= edge * (1.0 - 0.45 * aPainted);
+          vTip = clamp(position.y / 0.06, 0.0, 1.0);
           float wave = sin(uTime * 2.1 + root.x * 0.9 + root.z * 0.6) + 0.5 * sin(uTime * 4.3 + root.x * 2.1);
-          transformed.x += wave * vTip * vTip * 0.028 * uSway;
+          transformed.x += wave * vTip * vTip * 0.018 * uSway;
           vGrass = root.xz / ${GRASS_TILE.toFixed(1)};
           vPainted = aPainted;`,
         );
@@ -212,7 +212,7 @@ export class Pitch {
         .replace(
           '#include <map_fragment>',
           `vec3 g = texture2D(uGround, vGrass).rgb;
-          g *= mix(0.9, 1.32, vTip);
+          g *= mix(0.88, 1.16, vTip);
           diffuseColor.rgb = mix(g, vec3(mix(0.86, 1.0, vTip)), vPainted);`,
         )
         // Both sides of a blade catch the light like the ground under it.

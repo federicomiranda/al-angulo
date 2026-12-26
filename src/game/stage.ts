@@ -12,9 +12,11 @@ import { Hud } from '../ui/hud';
 import { BallMesh } from '../world/ball';
 import { Goal } from '../world/goal';
 import { Pitch } from '../world/pitch';
+import { StrikeBall } from '../world/strikeBall';
 import { Stadium } from '../world/stadium';
 import { stadiumById } from '../world/themes';
 import { BALLS } from './data/shop';
+import { KickControl } from './plays/control';
 
 /** Thrown into every pending wait when the player leaves a match. */
 export class Cancelled extends Error {
@@ -51,6 +53,9 @@ export class Stage {
   readonly goal = new Goal();
   readonly ball = new BallSim();
   readonly ballMesh = new BallMesh();
+  /** The close-up where the player picks the spot to strike. */
+  readonly strikeBall: StrikeBall;
+  readonly control: KickControl;
   pitch!: Pitch;
   stadium!: Stadium;
   paused = false;
@@ -74,6 +79,8 @@ export class Stage {
     this.audio = new Synth(opts.muted);
     this.hud = new Hud(ui);
     this.input = new PointerInput(canvas);
+    this.strikeBall = new StrikeBall(this.engine);
+    this.control = new KickControl(this);
     const { scene } = this.engine;
     scene.add(this.goal.group, this.ballMesh.mesh, this.fx.group);
     this.setStadium(opts.stadium);
@@ -101,6 +108,7 @@ export class Stage {
 
   setBall(id: string): void {
     this.ballMesh.setDesign((BALLS.find((b) => b.id === id) ?? BALLS[0]!).design);
+    this.strikeBall.setTexture(this.ballMesh.mesh.material.map!);
   }
 
   setFans(colors: readonly string[]): void {
@@ -206,6 +214,7 @@ export class Stage {
     const dt = real * this.timeScale;
 
     this.scenelet?.update(dt, real);
+    this.control.update(real);
     for (const t of this.toys) t.update(dt);
     this.ball.update(dt);
     this.ball.renderPosition(this.shown);

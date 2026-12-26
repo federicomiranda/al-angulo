@@ -23,8 +23,9 @@ const SPOTS = [
 
 /** Paints the ball per pixel in sphere space, so there is no distortion at the poles. */
 function ballTexture(d: BallDesign): Texture {
-  const W = 512;
-  const H = 256;
+  // Big enough for the close-up of the strike.
+  const W = 1024;
+  const H = 512;
   const { el, ctx } = canvas(W, H);
   const img = ctx.createImageData(W, H);
   const base = new Color(d.base).convertLinearToSRGB();

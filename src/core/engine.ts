@@ -7,6 +7,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   NeutralToneMapping,
+  OrthographicCamera,
   PCFShadowMap,
   PMREMGenerator,
   PerspectiveCamera,
@@ -39,6 +40,8 @@ export class Engine {
   readonly sun = new DirectionalLight('#ffffff', 3);
   readonly hemi = new HemisphereLight('#ffffff', '#88cc66', 1.2);
   pip: PipRect | null = null;
+  /** Drawn on top of everything, in screen pixels: the close-up of the ball. */
+  overlay: { scene: Scene; camera: OrthographicCamera } | null = null;
   width = 1;
   height = 1;
   onFrame: (dt: number) => void = () => {};
@@ -67,7 +70,7 @@ export class Engine {
     const size = isTouch ? 1536 : 2048;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(size, size);
-    this.sun.shadow.radius = isTouch ? 2.2 : 3;
+    this.sun.shadow.radius = isTouch ? 1.6 : 2;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.025;
     this.scene.add(this.sun, this.sun.target, this.hemi);
@@ -93,7 +96,7 @@ export class Engine {
     this.hemi.groundColor.set(t.hemiGround);
     this.hemi.intensity = t.hemiPower;
     this.renderer.toneMappingExposure = t.exposure;
-    this.scene.fog = new Fog(new Color(t.horizon), 70, 330);
+    this.scene.fog = new Fog(new Color(t.horizon), ...t.haze);
     this.env?.dispose();
     this.env = this.buildEnvironment(t);
     this.scene.environment = this.env;
@@ -131,7 +134,8 @@ export class Engine {
         uniforms: {
           top: { value: new Color(t.skyTop) },
           mid: { value: new Color(t.horizon) },
-          low: { value: new Color(t.grassDark) },
+          // Bounce from the ground, only faintly green so skins stay clean.
+          low: { value: new Color(t.grassDark).lerp(new Color(t.hemiGround), 0.65) },
         },
         vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
         fragmentShader:
@@ -187,6 +191,24 @@ export class Engine {
   render(): void {
     const { renderer: r } = this;
     r.render(this.scene, this.camera);
+    this.renderPip();
+    this.renderOverlay();
+  }
+
+  private renderOverlay(): void {
+    const { overlay, renderer: r } = this;
+    if (!overlay) return;
+    overlay.scene.environment = this.env;
+    r.shadowMap.autoUpdate = false;
+    r.autoClear = false;
+    r.clearDepth();
+    r.render(overlay.scene, overlay.camera);
+    r.autoClear = true;
+    r.shadowMap.autoUpdate = true;
+  }
+
+  private renderPip(): void {
+    const { renderer: r } = this;
     if (!this.pip) return;
     const { x, y, w, h } = this.pip;
     this.pipCamera.aspect = w / h;
