@@ -1,7 +1,7 @@
 import { restoreCareer, type CareerState } from './career';
 import type { CupState } from './cup';
 import { freshDaily, restoreDaily, type DailyState } from './daily';
-import { BALLS, BOOTS, KITS, STADIUM_ITEMS } from './data/shop';
+import { BALLS, BOOTS, EXTRAS, KITS, STADIUM_ITEMS } from './data/shop';
 import { LEVELS, STAR_PASS, starCount } from './data/levels';
 import { isTeam } from './data/teams';
 import { FEAT_IDS, type FeatId } from './feats';
@@ -19,14 +19,17 @@ export interface SaveData {
   v: 1;
   muted: boolean;
   coins: number;
-  seen: { shoot: boolean; keep: boolean; pass: boolean; head: boolean; tutorial: boolean; orbit: boolean };
+  seen: { shoot: boolean; keep: boolean; pass: boolean; head: boolean; tutorial: boolean; orbit: boolean; guide: boolean };
   /** How the player dives: six panels, or the exact spot of the goal that is tapped. */
   keeper: 'zonas' | 'libre';
   equipped: Record<Slot, string>;
   owned: Record<Slot, string[]>;
   levels: LevelSave[];
-  /** "Ojo de Halcón" left to use. */
-  eyes: number;
+  /** "Guía de tiro" and "Rebobinar" left to use. */
+  guides: number;
+  rewinds: number;
+  /** Every kick starts with its guide on, for as long as they last. */
+  autoGuide: boolean;
   skills: Skills;
   team: string;
   cup: CupState | null;
@@ -42,8 +45,6 @@ export interface SaveData {
 
 /** Older than the name of the game: changing it would wipe everyone's progress. */
 const KEY = 'golazo-party';
-/** A few to try, for whoever starts and for whoever comes back. */
-const GIFT_EYES = 3;
 
 const noFeats = (): Record<FeatId, number> => Object.fromEntries(FEAT_IDS.map((f) => [f, 0])) as Record<FeatId, number>;
 
@@ -51,12 +52,14 @@ export const fresh = (): SaveData => ({
   v: 1,
   muted: false,
   coins: 0,
-  seen: { shoot: false, keep: false, pass: false, head: false, tutorial: false, orbit: false },
+  seen: { shoot: false, keep: false, pass: false, head: false, tutorial: false, orbit: false, guide: false },
   keeper: 'zonas',
   equipped: { kit: 'debut', boots: 'lona', ball: 'clasica', stadium: 'potrero' },
   owned: { kit: ['debut'], boots: ['lona'], ball: ['clasica'], stadium: ['potrero'] },
   levels: LEVELS.map(() => ({ mask: 0, best: 0 })),
-  eyes: GIFT_EYES,
+  guides: EXTRAS.guides.gift,
+  rewinds: EXTRAS.rewinds.gift,
+  autoGuide: false,
   skills: noSkills(),
   team: 'arg',
   cup: null,
@@ -90,7 +93,8 @@ function restoreLevel(raw: unknown): LevelSave {
 export function sanitize(raw: unknown): SaveData {
   const base = fresh();
   if (typeof raw !== 'object' || raw === null || (raw as SaveData).v !== 1) return base;
-  const d = raw as Partial<SaveData>;
+  // The guides used to be called "Ojo de Halcón", and `eyes` in here.
+  const d = raw as Partial<SaveData> & { eyes?: number };
   const catalogue: Record<Slot, readonly { id: string }[]> = { kit: KITS, boots: BOOTS, ball: BALLS, stadium: STADIUM_ITEMS };
   const out: SaveData = {
     ...base,
@@ -101,7 +105,9 @@ export function sanitize(raw: unknown): SaveData {
     team: isTeam(d.team) ? d.team : base.team,
     keeper: d.keeper === 'libre' ? 'libre' : 'zonas',
     levels: base.levels.map((_, i) => restoreLevel(d.levels?.[i])),
-    eyes: count(d.eyes, undefined, GIFT_EYES),
+    guides: count(d.guides, undefined, count(d.eyes, undefined, base.guides)),
+    rewinds: count(d.rewinds, undefined, base.rewinds),
+    autoGuide: d.autoGuide === true,
     cups: count(d.cups),
     daily: restoreDaily(d.daily),
     survival: { best: count(d.survival?.best) },

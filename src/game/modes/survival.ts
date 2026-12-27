@@ -54,7 +54,7 @@ async function run(app: App): Promise<'again' | 'menu'> {
       else if (!save.data.seen.orbit) app.teachOrbit();
       play.onOutcome = (r) => {
         const echo = app.scored(r);
-        if (r.outcome !== 'gol') return { ...echo, next: 'end' };
+        if (r.outcome !== 'gol') return { ...echo, next: 'over' };
         goals++;
         coins += echo.coins ?? 0;
         board.update(goals);

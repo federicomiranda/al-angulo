@@ -34,6 +34,13 @@ export class Shootout {
     this.kicks[this.turn].push(goal);
   }
 
+  /** Takes the last kick back, as if it had never been taken. */
+  undo(): void {
+    const second: Side = this.first === 'me' ? 'rival' : 'me';
+    const last = this.kicks[this.first].length > this.kicks[second].length ? this.first : second;
+    this.kicks[last].pop();
+  }
+
   get winner(): Side | null {
     const me = this.score('me');
     const rival = this.score('rival');

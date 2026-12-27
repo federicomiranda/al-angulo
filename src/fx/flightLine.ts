@@ -10,10 +10,10 @@ const OUT = new Color('#ff6b57');
 const LINE = new Color('#6fe9ff');
 
 /**
- * "Ojo de Halcón": the whole flight, drawn from the boot to the line. The path
+ * "Guía de tiro": the whole flight, drawn from the boot to the line. The path
  * is the one of the real ball, so there is nothing to smooth or to guess here.
  */
-export class HawkEye {
+export class FlightLine {
   readonly group = new Group();
   private readonly pos = new Float32Array(N * 6);
   private readonly col = new Float32Array(N * 8);

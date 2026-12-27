@@ -111,6 +111,8 @@ export interface ShotResult {
   feats: FeatId[];
   /** What was missing, when it did not go in. */
   miss: Miss | null;
+  /** The player took it back, and whoever set the scene has to set it again. */
+  rewound?: boolean;
 }
 
 /** What the mode has to say about a kick, right after it is decided. */
@@ -119,10 +121,16 @@ export interface Echo {
   /** The streak was already burning, or this one lit it. */
   fire?: boolean;
   ignited?: boolean;
-  /** After a miss: a big button to go again at once, or straight to whatever comes next. */
-  next?: 'retry' | 'end';
+  /**
+   * After a miss: a big button to go again at once, straight on because the
+   * mode has its own question to ask, or the end of it all. Without it, the
+   * game goes on by itself.
+   */
+  next?: 'retry' | 'end' | 'over';
   /** Small print under the button. */
   note?: string;
+  /** Clears everything the kick has left behind. Whoever has it can use "Rebobinar". */
+  undo?: () => void;
 }
 
 export class RingTarget {
@@ -160,6 +168,8 @@ export class RingTarget {
   }
 }
 
+/** What "Rebobinar" promises after a miss. */
+export const UNDO_NOTE = 'Este tiro no cuenta';
 /** Beat between the ball meeting the forehead and leaving it. */
 const HEADER_HOLD = 0.06;
 /** Run-up from the last step to the ball. */
@@ -238,6 +248,8 @@ export class ShootPlay implements Scenelet {
   onStep: ((step: 'aim' | 'strike') => void) | null = null;
   onOutcome: ((r: ShotResult) => Echo | void) | null = null;
   private echo: Echo = {};
+  /** The last miss is being taken back. */
+  private back = false;
 
   constructor(
     private readonly stage: Stage,
@@ -363,22 +375,42 @@ export class ShootPlay implements Scenelet {
     this.phase = 'idle';
   }
 
-  /** Runs one attempt and resolves after its celebration. */
-  take(): Promise<ShotResult> {
-    this.prepare();
-    return this.play();
+  /** Runs one attempt and resolves after its celebration. The ones that are rewound never happened. */
+  async take(): Promise<ShotResult> {
+    for (;;) {
+      this.prepare();
+      const r = await this.play();
+      if (!this.back) return r;
+      await this.rewind();
+    }
   }
 
-  /** Plays a finish nobody aims: the ball is already on its way to a head. */
-  takeHeader(shot: HeadedShot): Promise<ShotResult> {
+  /** Takes the last kick back: one "Rebobinar" less, the books as they were and the film run backwards. */
+  async rewind(): Promise<void> {
+    const { stage } = this;
+    this.back = false;
+    stage.rewinds?.spend();
+    this.echo.undo?.();
+    stage.control.regret();
+    await stage.rewind();
+    this.hurry = true;
+  }
+
+  /** Plays a finish nobody aims: the ball is already on its way to a head. Rewound, it takes a new cross. */
+  async takeHeader(shot: HeadedShot): Promise<ShotResult> {
     this.reset();
+    this.stage.tape.load(this.stage.cast);
+    this.stage.tape.roll();
     this.header = shot;
     this.phase = 'run';
     this.runT = 0;
     this.body.adopt(clamp(shot.from.x * 0.16, -1.1, 1.1), 0.6);
     // The runner may already be in the air when the ball gets there.
     if (this.kicker.playing !== 'header') this.kicker.play('header', { stiffness: 26 });
-    return this.play();
+    const r = await this.play();
+    if (!this.back) return r;
+    await this.rewind();
+    return { ...r, rewound: true };
   }
 
   private async play(): Promise<ShotResult> {
@@ -408,6 +440,7 @@ export class ShootPlay implements Scenelet {
     this.stage.resetTime();
     this.stage.calm();
     this.echo = {};
+    this.back = false;
     this.wallPass = this.wallHit = this.aimed = null;
     this.finger = this.golden = false;
     this.shot = null;
@@ -468,9 +501,11 @@ export class ShootPlay implements Scenelet {
         () => this.lean,
         () => this.orbit,
       ),
-      this.live ? 0.95 : this.hurry ? 0.24 : 0.7,
+      this.hurry ? 0.24 : this.live ? 0.95 : 0.7,
     );
     this.hurry = false;
+    // Players brought by a pass keep moving until the kick: this is where the film takes them back to.
+    if (this.live) stage.tape.load(stage.cast);
     stage.hud.wind(setup.wind ?? null);
     stage.control.begin({
       origin: () => this.spot,
@@ -483,7 +518,7 @@ export class ShootPlay implements Scenelet {
         return Math.max(0.16, wide - Math.sign(side) * this.orbit);
       },
       stats: this.stats,
-      eye: !setup.lesson,
+      guided: !setup.lesson,
       turn: setup.orbit
         ? (by): void => {
             this.orbitTo = clamp(this.orbitTo + by, -MAX_ORBIT, MAX_ORBIT);
@@ -601,6 +636,8 @@ export class ShootPlay implements Scenelet {
   private shoot(aim: Aim, strike: Strike): void {
     if (this.phase !== 'aim') return;
     this.shot = launchKick(aim, strike, this.base(), this.stats);
+    if (!this.live) this.stage.tape.load(this.stage.cast);
+    this.stage.tape.roll();
     this.phase = 'run';
     this.runT = 0;
     this.leanTo = 0;
@@ -749,7 +786,8 @@ export class ShootPlay implements Scenelet {
 
   private settle(o: Outcome): void {
     if (this.settled) return;
-    this.stage.fx.eye.hide();
+    this.stage.fx.line.hide();
+    this.stage.tape.mark();
     this.settled = true;
     this.phase = 'after';
     this.finish?.(o);
@@ -1028,16 +1066,22 @@ export class ShootPlay implements Scenelet {
     }
     kicker.mood = 'sad';
     const { outcome, miss } = r;
-    if (outcome === 'tiempo') hud.toast(call('late'), 'miss', 'Pateá antes de que se cierre el aro rojo');
-    else if (miss) hud.toast(miss.title, outcome === 'atajada' ? 'save' : 'miss', miss.note, 2.2);
+    const undo = !!echo.undo && echo.next !== 'end';
+    // With a decision to make, what went wrong stays on the screen.
+    const seconds = undo && stage.canRewind ? 60 : 2.2;
+    if (outcome === 'tiempo') hud.toast(call('late'), 'miss', 'Pateá antes de que se cierre el aro rojo', seconds);
+    else if (miss) hud.toast(miss.title, outcome === 'atajada' ? 'save' : 'miss', miss.note, seconds);
     audio.gasp();
     kicker.play(Math.random() < 0.6 ? 'headHold' : 'slump');
     if (outcome === 'atajada') keeper.mood = 'smile';
     for (const t of this.wall) t.mood = 'smile';
     if (echo.next === 'retry') {
-      await stage.again({ label: 'Reintentar', note: echo.note, anywhere: true });
+      this.back = (await stage.again({ label: 'Reintentar', note: echo.note, anywhere: true, rewind: undo ? UNDO_NOTE : undefined })) === 'rewind';
       hud.hushAll();
       this.hurry = true;
+    } else if (undo) {
+      this.back = await stage.offer(UNDO_NOTE, echo.next === 'over');
+      hud.hushAll();
     } else await stage.waitOrTap(echo.next === 'end' ? 0.6 : 1.35, 0.35);
   }
 

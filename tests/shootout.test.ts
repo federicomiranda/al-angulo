@@ -16,6 +16,32 @@ describe('shootout', () => {
     expect(s.turn).toBe('me');
   });
 
+  it('takes a kick back as if it had never been taken', () => {
+    for (const first of ['me', 'rival'] as const) {
+      const s = new Shootout(first);
+      const kicks = 'oxxoooxxoxoxooxxox';
+      for (const k of kicks) {
+        if (s.winner) break;
+        const before = JSON.stringify([s.kicks, s.turn, s.winner, s.suddenDeath, s.stake]);
+        s.add(k !== 'o');
+        s.undo();
+        expect(JSON.stringify([s.kicks, s.turn, s.winner, s.suddenDeath, s.stake])).toBe(before);
+        s.add(k === 'o');
+      }
+      expect(s.kicks.me.length + s.kicks.rival.length).toBeGreaterThan(6);
+    }
+  });
+
+  it('brings a decided shootout back to life', () => {
+    const s = play(new Shootout('me'), 'oxoxox');
+    expect(s.winner).toBe('me');
+    s.undo();
+    expect(s.winner).toBeNull();
+    expect(s.turn).toBe('rival');
+    s.add(true);
+    expect(s.score('rival')).toBe(1);
+  });
+
   it('ends early when it cannot be caught', () => {
     const s = play(new Shootout('me'), 'oxoxo');
     expect(s.winner).toBeNull();

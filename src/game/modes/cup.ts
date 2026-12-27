@@ -145,11 +145,19 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
         const first = !save.data.seen.shoot;
         if (first) void stage.wait(0.9, true).then(() => shoot.showGuide(), () => {});
         shoot.onOutcome = (r) => {
+          const known = [...history];
           so.add(r.outcome === 'gol');
           if (r.at) history.push(r.at.x);
           if (history.length > 4) history.shift();
           board.update(so.kicks, null, note);
-          return app.scored(r);
+          const echo = app.scored(r);
+          const undo = (): void => {
+            echo.undo?.();
+            so.undo();
+            history.splice(0, history.length, ...known);
+            board.update(so.kicks, so.turn, note);
+          };
+          return { ...echo, undo, next: so.winner ? 'over' : undefined };
         };
         await shoot.take();
       } else {
@@ -157,7 +165,12 @@ async function playShootout(app: App, cup: CupState): Promise<[number, number]> 
         defend.onOutcome = (r) => {
           so.add(r.outcome === 'gol');
           board.update(so.kicks, null, note);
-          return app.saved(r);
+          const echo = app.saved(r);
+          const undo = (): void => {
+            so.undo();
+            board.update(so.kicks, so.turn, note);
+          };
+          return r.outcome === 'gol' ? { ...echo, undo, next: so.winner ? 'over' : undefined } : echo;
         };
         await defend.face(hint);
       }

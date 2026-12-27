@@ -136,9 +136,15 @@ async function playMatch(app: App, c: CareerState): Promise<void> {
         const defend = await swap(app, () => new DefendPlay(stage, { shooter: randomLook(away, 9, { hero: true }), keeperKit: keeperKit(hero.kit, away), level, fans, reach: app.reach, mode: () => save.data.keeper }));
         try {
           defend.onOutcome = (r) => {
-            if (r.outcome === 'gol') ga++;
+            const echo = app.saved(r);
+            if (r.outcome !== 'gol') return echo;
+            ga++;
             board.update(gf, ga, minute);
-            return app.saved(r);
+            const undo = (): void => {
+              ga--;
+              board.update(gf, ga, minute);
+            };
+            return { ...echo, undo };
           };
           const r = await defend.face(save.data.seen.keep ? null : keepHint(save.data.keeper));
           ticker.say(minute, r.outcome === 'gol' ? `Penal y gol de ${rival.name}.` : '¡No entró el penal de ellos!', r.outcome === 'gol' ? 'bad' : 'good');
@@ -233,7 +239,7 @@ function shotSetup(plan: ShotPlan, base: Base, level: number, away: Kit): ShootS
 }
 
 /** Runs a shot, counting it for the save and the board. */
-async function take(app: App, play: ShootPlay, onGoal: () => void, go: (p: ShootPlay) => Promise<ShotResult> = (p) => p.take()): Promise<boolean> {
+async function take(app: App, play: ShootPlay, onGoal: () => void, go: (p: ShootPlay) => Promise<ShotResult> = (p) => p.take()): Promise<ShotResult> {
   const { stage, save } = app;
   play.onOutcome = (r) => {
     if (r.outcome === 'gol') onGoal();
@@ -241,19 +247,27 @@ async function take(app: App, play: ShootPlay, onGoal: () => void, go: (p: Shoot
   };
   if (!save.data.seen.shoot) void stage.wait(0.9, true).then(() => play.showGuide(), () => {});
   try {
-    return (await go(play)).outcome === 'gol';
+    return await go(play);
   } finally {
     play.dispose();
   }
 }
 
 const finish = async (app: App, o: AttackCast, setup: (base: Base) => ShootSetup, level: number): Promise<boolean> =>
-  take(app, await swap(app, () => new ShootPlay(app.stage, setup(baseSetup(o, level)))), o.onGoal);
+  (await take(app, await swap(app, () => new ShootPlay(app.stage, setup(baseSetup(o, level)))), o.onGoal)).outcome === 'gol';
 
 /** Share of the keeper's level that is left in open play. */
 const OPEN_PLAY = 0.5;
 
+/** A pass and its finish. Whatever goes wrong before a shot from the ground is rewound to the start of the move. */
 async function passMove(app: App, plan: PassPlan, level: number, o: AttackCast): Promise<boolean> {
+  for (;;) {
+    const end = await runMove(app, plan, level, o);
+    if (end !== 'rewound') return end === 'goal';
+  }
+}
+
+async function runMove(app: App, plan: PassPlan, level: number, o: AttackCast): Promise<'goal' | 'lost' | 'rewound'> {
   const { stage, save } = app;
   // The keeper has just been pulled across by the pass: not as set as for a free kick.
   const base = { ...baseSetup(o, level), keeperLevel: level * OPEN_PLAY };
@@ -275,7 +289,7 @@ async function passMove(app: App, plan: PassPlan, level: number, o: AttackCast):
   }
   if (!r.ok) {
     pass.dispose();
-    return false;
+    return r.rewound ? 'rewound' : 'lost';
   }
 
   // Same pitch, same players, same ball: the finish picks up exactly where the pass ended.
@@ -288,12 +302,14 @@ async function passMove(app: App, plan: PassPlan, level: number, o: AttackCast):
     save.update((d) => {
       d.seen.head = true;
     });
-    return take(app, new ShootPlay(stage, { ...base, ...at }, cast), o.onGoal, (p) => p.takeHeader(header));
+    return endOf(await take(app, new ShootPlay(stage, { ...base, ...at }, cast), o.onGoal, (p) => p.takeHeader(header)));
   }
   const clock = r.reason === 'control' ? 4.8 - level * 1.5 : 3.8 - level * 1.1;
   const rush = r.reason === 'control' ? plan.rush : undefined;
-  return take(app, new ShootPlay(stage, { ...base, ...at, timeLimit: clock, rush }, cast), o.onGoal);
+  return endOf(await take(app, new ShootPlay(stage, { ...base, ...at, timeLimit: clock, rush }, cast), o.onGoal));
 }
+
+const endOf = (r: ShotResult): 'goal' | 'lost' | 'rewound' => (r.rewound ? 'rewound' : r.outcome === 'gol' ? 'goal' : 'lost');
 
 async function closeSeason(app: App): Promise<Podium | null> {
   const { save, stage } = app;

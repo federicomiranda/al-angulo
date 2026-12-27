@@ -111,7 +111,7 @@ export async function tutorialMode(app: App): Promise<void> {
     await resultScreen(app, {
       tone: 'win',
       title: '¡A la cancha!',
-      line: 'Ya sabés patear y atajar. En el menú, el signo de pregunta te muestra los controles cuando quieras.',
+      line: 'Ya sabés patear y atajar. Te llevás tres Guías de tiro, que muestran el vuelo exacto, y un Rebobinar, para borrar un error.',
       earned: first ? PRIZE : undefined,
       actions: [{ label: 'Jugar', value: null }],
     });

@@ -160,6 +160,8 @@ export class DefendPlay implements Scenelet {
   private readonly handR = new Vector3();
   onOutcome: ((r: DefendResult) => Echo | void) | null = null;
   private echo: Echo = {};
+  /** The last goal is being taken back. */
+  private back = false;
   private readonly reach: number;
   /** Size of the screen the panels were last drawn for. */
   private drawn = '';
@@ -179,7 +181,27 @@ export class DefendPlay implements Scenelet {
     this.keeper.group.visible = on;
   }
 
+  /** One penalty of theirs. A goal can be rewound: the kicker comes back with another idea. */
   async face(hint: string | null = null): Promise<DefendResult> {
+    let r = await this.play(hint, false);
+    while (this.back) {
+      await this.rewind();
+      r = await this.play(null, true);
+    }
+    return r;
+  }
+
+  private async rewind(): Promise<void> {
+    const { stage } = this;
+    this.back = false;
+    stage.rewinds?.spend();
+    this.echo.undo?.();
+    // The film was shot from behind the net.
+    this.clearNet();
+    await stage.rewind();
+  }
+
+  private async play(hint: string | null, again: boolean): Promise<DefendResult> {
     const { stage } = this;
     this.prepare();
     stage.scenelet = this;
@@ -189,9 +211,11 @@ export class DefendPlay implements Scenelet {
     });
     const guard = stage.untilCancelled();
     try {
-      // A look at the kicker's face first: learn who you are up against.
-      stage.director.set(portraitShot(stage.engine, () => this.kicker.group.position, Math.PI, 3.1, 1.45), 0.6);
-      await stage.waitOrTap(1.25, 0.5);
+      if (!again) {
+        // A look at the kicker's face first: learn who you are up against.
+        stage.director.set(portraitShot(stage.engine, () => this.kicker.group.position, Math.PI, 3.1, 1.45), 0.6);
+        await stage.waitOrTap(1.25, 0.5);
+      }
       this.goToGoal(hint);
       await stage.wait(range(0.75, 1.35));
       stage.audio.whistle();
@@ -270,8 +294,7 @@ export class DefendPlay implements Scenelet {
     const { stage } = this;
     const { engine, hud } = stage;
     this.phase = 'wait';
-    stage.stadium.behindGoal.visible = false;
-    stage.goal.setNetOpacity(0.09);
+    this.clearNet();
     stage.director.set(keeperShot(engine), 0.7);
     hud.hint(hint);
     this.hinted = hint === keepHint(this.setup.mode()) ? this.setup.mode() : null;
@@ -297,6 +320,13 @@ export class DefendPlay implements Scenelet {
     });
   }
 
+  /** Nothing between the camera behind the goal and the kicker. */
+  private clearNet(): void {
+    const { stage } = this;
+    stage.stadium.behindGoal.visible = false;
+    stage.goal.setNetOpacity(0.09);
+  }
+
   /** Gives the net and the stand behind it back to the other cameras. */
   private openNet(): void {
     const { stage } = this;
@@ -313,6 +343,8 @@ export class DefendPlay implements Scenelet {
   private startRun(): void {
     this.phase = 'run';
     this.t = 0;
+    this.stage.tape.load(this.stage.cast);
+    this.stage.tape.roll();
     this.kicker.play('run', { stiffness: 20 });
   }
 
@@ -484,6 +516,7 @@ export class DefendPlay implements Scenelet {
   private settle(o: DefendResult['outcome']): void {
     if (this.settled) return;
     this.settled = true;
+    this.stage.tape.mark();
     this.phase = 'after';
     this.finish?.(o);
   }
@@ -588,12 +621,17 @@ export class DefendPlay implements Scenelet {
     stage.fx.trail.stop();
     this.relax();
     if (r.outcome === 'gol') {
-      hud.toast(call('against'), 'miss', this.zone === null ? 'Te quedaste parado' : this.missNote(r));
+      const { echo } = this;
+      hud.toast(call('against'), 'miss', this.zone === null ? 'Te quedaste parado' : this.missNote(r), echo.undo && stage.canRewind ? 60 : 1.7);
       audio.gasp();
       kicker.mood = 'open';
       kicker.play('jumpFist');
       keeper.mood = 'sad';
-      await stage.waitOrTap(1.35, 0.45);
+      if (!echo.undo) await stage.waitOrTap(1.35, 0.45);
+      else {
+        this.back = await stage.offer('Ese gol no cuenta', echo.next === 'over');
+        hud.hushAll();
+      }
       return;
     }
     const { echo } = this;

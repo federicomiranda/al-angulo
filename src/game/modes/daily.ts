@@ -6,7 +6,7 @@ import { MEDAL_PRIZES, NEED_TEXT, TRIES, attempt, dayOf, fulfils, goalOf, isOver
 import type { HistoricGoal } from '../data/goals';
 import { keeperKit } from '../data/teams';
 import { heroLook } from '../menu';
-import { ShootPlay } from '../plays/shoot';
+import { ShootPlay, UNDO_NOTE } from '../plays/shoot';
 
 /** "Desafío del Día": a goal from history, three tries and a medal. */
 export async function dailyMode(app: App): Promise<void> {
@@ -72,20 +72,32 @@ async function playGoal(app: App, day: number, practice: boolean): Promise<void>
       else if (first) stage.hud.hint(g.tip);
       first = false;
       let good = false;
+      let goal = false;
+      let note = '';
       play.onOutcome = (r) => {
-        const goal = r.outcome === 'gol';
+        goal = r.outcome === 'gol';
         good = fulfils(g.need, { goal, curl: r.curl, feats: r.feats });
         const echo = app.scored(r);
         if (goal && !good) stage.hud.hint(`Gol, pero no así. ${NEED_TEXT[g.need]}`);
-        if (practice) return goal ? echo : { ...echo, next: 'retry', note: 'Practicando' };
-        const next = attempt(now(), good, r.feats);
+        // Nothing is at stake here: going again is free.
+        if (practice) return goal ? echo : { ...echo, undo: undefined, next: 'retry', note: 'Practicando' };
+        const before = now();
+        const next = attempt(before, good, r.feats);
         save.update((d) => {
           d.daily = next;
           if (next.medal) d.coins += MEDAL_PRIZES[next.medal];
         });
         board.update(next.tries);
         const left = TRIES - next.tries.length;
-        return goal ? echo : { ...echo, next: isOver(next) ? 'end' : 'retry', note: left === 1 ? 'Te queda un intento' : `Te quedan ${left} intentos` };
+        note = left === 1 ? 'Te queda un intento' : `Te quedan ${left} intentos`;
+        const undo = (): void => {
+          echo.undo?.();
+          save.update((d) => {
+            d.daily = before;
+          });
+          board.update(before.tries);
+        };
+        return { ...echo, undo, next: isOver(next) ? 'over' : 'retry', note };
       };
       await play.take();
       stage.hud.hint(null);
@@ -95,6 +107,15 @@ async function playGoal(app: App, day: number, practice: boolean): Promise<void>
         if (what === 'other') return;
         play.rush();
         continue;
+      }
+      // It went in, but not the way it was asked for: that is a try gone as well.
+      if (goal && !good && stage.canRewind) {
+        const over = isOver(now());
+        stage.hud.hint(`Gol, pero no así. ${NEED_TEXT[g.need]}`);
+        const what = await stage.again({ label: over ? 'Seguir' : 'Reintentar', note: over ? undefined : note, offer: over, rewind: UNDO_NOTE });
+        stage.hud.hint(null);
+        if (what === 'rewind') await play.rewind();
+        else play.rush();
       }
       if (!isOver(now())) continue;
       const go = await dailyEnd(app, g, now(), day);

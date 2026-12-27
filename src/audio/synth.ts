@@ -315,11 +315,23 @@ export class Synth {
     this.hiss(2600, 0.7, 0.2, 0.7, 'bandpass', 0, 0.02, 300);
   }
 
-  /** "Ojo de Halcón" opens. */
-  eye(): void {
+  /** "Guía de tiro" switches on. */
+  guide(): void {
     this.tone('sine', 620, 1480, 0.15, 0.2);
     this.tone('sine', 1480, 1480, 0.09, 0.35, 0.14);
     this.hiss(5200, 3, 0.05, 0.3, 'bandpass', 0, 0.05, 8200);
+  }
+
+  /** A tape running backwards: the squeal goes up and stops dead. */
+  rewind(seconds: number): void {
+    const n = Math.max(3, Math.round(seconds / 0.075));
+    for (let i = 0; i < n; i++) {
+      const f = 420 + (i / n) * 1100;
+      this.tone('sawtooth', f * 1.35, f, 0.035, 0.085, i * 0.075, 0.01);
+    }
+    this.hiss(700, 1.4, 0.24, seconds, 'bandpass', 0, seconds * 0.6, 4200);
+    this.tone('triangle', 240, 90, 0.35, 0.14, seconds);
+    this.hiss(1800, 1, 0.16, 0.06, 'bandpass', seconds);
   }
 
   /** The collective "uuuh". */

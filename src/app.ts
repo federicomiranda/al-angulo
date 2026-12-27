@@ -1,7 +1,7 @@
 import type { WebGLRenderer } from 'three';
 import { isTouch } from './core/profile';
 import { Cancelled, Stage } from './game/stage';
-import { BOOTS, EYE_PRICE } from './game/data/shop';
+import { BOOTS } from './game/data/shop';
 import { coinsFor, type FeatId } from './game/feats';
 import { MenuScene } from './game/menu';
 import { Save } from './game/save';
@@ -14,6 +14,7 @@ import { tutorialMode } from './game/modes/tutorial';
 import type { DefendResult } from './game/plays/defend';
 import type { Echo, ShotResult } from './game/plays/shoot';
 import { playerStats, reachOf } from './game/skills';
+import { guideStock, stockOf } from './game/stock';
 import { Streak } from './game/streak';
 import type { ShotStats } from './input/kick';
 import { button, h, icon } from './ui/dom';
@@ -45,23 +46,8 @@ export class App {
     this.pauseBtn.hidden = true;
     ui.append(this.pauseBtn, this.layer, this.curtain);
     this.menu = new MenuScene(this.stage);
-    this.stage.control.eyes = {
-      price: EYE_PRICE,
-      count: () => this.save.data.eyes,
-      buy: () => {
-        const missing = EYE_PRICE - this.save.data.coins;
-        if (missing > 0) return missing;
-        this.save.update((d) => {
-          d.coins -= EYE_PRICE;
-          d.eyes++;
-        });
-        return 0;
-      },
-      spend: () =>
-        this.save.update((d) => {
-          d.eyes = Math.max(0, d.eyes - 1);
-        }),
-    };
+    this.stage.control.guides = guideStock(this.save);
+    this.stage.rewinds = stockOf(this.save, 'rewinds');
     this.stage.engine.onContext = (ok) => this.blackout(!ok);
     addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
@@ -196,8 +182,9 @@ export class App {
     return playerStats((BOOTS.find((b) => b.id === equipped.boots) ?? BOOTS[0]!).stats, skills);
   }
 
-  /** Once: that free kicks can be looked at from the side. */
+  /** Once: that free kicks can be looked at from the side. The guide introduces itself first. */
   teachOrbit(): void {
+    if (this.stage.control.guides?.isNew()) return;
     this.stage.hud.hint(isTouch ? 'Arrastrá al costado, o usá las flechas, para girar alrededor de la pelota' : 'Con A y D, o arrastrando al costado, girás alrededor de la pelota');
     this.save.update((d) => {
       d.seen.orbit = true;
@@ -209,7 +196,11 @@ export class App {
     return reachOf(this.save.data.skills);
   }
 
-  /** Books a kick of the player: records, streak and coins. Every mode goes through here. */
+  /**
+   * Books a kick of the player: records, streak and coins. Every mode goes
+   * through here. It is booked at once, so closing the page is no way out of a
+   * miss, and `undo` clears it line by line.
+   */
   scored(r: ShotResult): Echo {
     const goal = r.outcome === 'gol';
     this.save.update((d) => {
@@ -217,10 +208,25 @@ export class App {
       if (goal) d.stats.goals++;
       if (r.corner) d.stats.corners++;
     });
-    return goal ? this.reward(r.feats) : this.cool();
+    const { count } = this.streak;
+    const longest = this.save.data.streak;
+    const echo = goal ? this.reward(r.feats) : this.cool();
+    const undo = (): void => {
+      this.save.update((d) => {
+        d.streak = longest;
+        if (!goal) return;
+        d.stats.goals--;
+        if (r.corner) d.stats.corners--;
+        d.coins = Math.max(0, d.coins - (echo.coins ?? 0));
+        for (const f of r.feats) d.feats[f]--;
+      });
+      this.streak.restore(count);
+      this.burn();
+    };
+    return { ...echo, undo };
   }
 
-  /** The same for a penalty faced as a keeper. A goal of theirs breaks nothing. */
+  /** The same for a penalty faced as a keeper. A goal of theirs breaks nothing, so there is nothing to clear. */
   saved(r: DefendResult): Echo {
     const saved = r.outcome === 'atajada';
     this.save.update((d) => {

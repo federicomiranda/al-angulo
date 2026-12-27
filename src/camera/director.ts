@@ -18,7 +18,8 @@ export function fitFov(half: number, dist: number, aspect: number, lo: number, h
 
 /** Blends between shots, so every cut in the game is a glide. */
 export class Director {
-  private readonly now = frame();
+  /** Where the camera is, before any shake. */
+  readonly now = frame();
   private readonly from = frame();
   private readonly target = frame();
   private shot: CameraShot = () => {};
@@ -59,9 +60,22 @@ export class Director {
     this.now.look.lerpVectors(this.from.look, this.target.look, k);
     this.now.fov = this.from.fov + (this.target.fov - this.from.fov) * k;
 
+    this.shakePower = damp(this.shakePower, 0, 6, dt);
+    this.aim();
+  }
+
+  /** Puts the camera somewhere by hand. The next shot glides from there. */
+  place(pos: V3, look: V3, fov: number): void {
+    copy3(this.now.pos, pos);
+    copy3(this.now.look, look);
+    this.now.fov = fov;
+    this.shakePower = 0;
+    this.aim();
+  }
+
+  private aim(): void {
     const cam = this.camera;
     cam.position.copy(this.now.pos);
-    this.shakePower = damp(this.shakePower, 0, 6, dt);
     if (this.shakePower > 0.002) {
       cam.position.x += Math.sin(this.time * 61) * this.shakePower * 0.12;
       cam.position.y += Math.sin(this.time * 73 + 1) * this.shakePower * 0.12;
@@ -165,8 +179,10 @@ export function followShot(view: ViewInfo, ball: () => V3, start: V3): CameraSho
 
 /** Stays where the camera is and turns to a spot: for a ball that never got through. */
 export function watchShot(eye: V3, at: V3): CameraShot {
+  // Fixed on the spot: `eye` may well be the camera itself, which would back away for ever.
+  const pos = new Vector3(eye.x, eye.y + 0.2, eye.z + 1.6);
   return (out) => {
-    out.pos.set(eye.x, eye.y + 0.2, eye.z + 1.6);
+    out.pos.copy(pos);
     out.look.set(at.x, 1.1, at.z);
   };
 }

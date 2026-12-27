@@ -12,6 +12,11 @@
   --coral-edge: #a13a2b;
   --pasto: #37895a;
   --pasto-edge: #21603c;
+  /* What bends the rules: the exact line and the second chance. */
+  --halo: #8fe0ff;
+  --halo-edge: #3f93b8;
+  --uva: #7750c4;
+  --uva-edge: #4c3090;
   --display: 'Chango', 'Arial Black', system-ui, sans-serif;
   --text: 'Asap Variable', system-ui, sans-serif;
   --safe-t: max(12px, env(safe-area-inset-top));
@@ -153,6 +158,11 @@ input:focus-visible {
 .btn.pasto {
   --face: var(--pasto);
   --side: var(--pasto-edge);
+  color: #fff;
+}
+.btn.uva {
+  --face: var(--uva);
+  --side: var(--uva-edge);
   color: #fff;
 }
 .btn.wide {
@@ -1089,25 +1099,45 @@ input:focus-visible {
   font-weight: 700;
   color: var(--pasto-edge);
 }
-.skill.eyes {
-  flex-wrap: wrap;
-  padding-bottom: 6px;
+.skill.extra {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0 10px;
 }
-.skill.eyes .skill-text {
-  flex: 1 1 200px;
-}
-.eye-shop {
+.extra-head {
   display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.extra-icon {
+  width: 46px;
+  height: 46px;
+  padding: 9px;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--halo);
+}
+.rewinds .extra-icon {
+  background: var(--uva);
+  color: #fff;
+}
+.extra .stock {
+  align-self: flex-start;
+}
+.extra-shop {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
-.eye-shop label {
-  display: grid;
-  justify-items: center;
-  gap: 3px;
+.extra-buy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-.eye-shop small {
-  font-size: 13px;
-  font-weight: 650;
+.extra-buy small {
+  font-size: 14px;
+  font-weight: 700;
   color: var(--ink-soft);
 }
 .cabinet {
@@ -2081,62 +2111,199 @@ input:focus-visible {
   transform: translateY(4px);
   box-shadow: 0 1px 0 var(--edge-paper);
 }
-/* The power-up sits over the right arrow, under the thumb */
-.eye {
+/* "Guía de tiro": in the middle of the thumbs' reach, between the two arrows */
+.tracer {
   position: absolute;
-  right: var(--safe-r);
-  bottom: calc(var(--safe-b) + 80px);
-  display: grid;
-  grid-template-columns: auto auto;
-  place-content: center;
-  align-items: center;
-  gap: 1px 4px;
-  width: 74px;
-  height: 66px;
-  padding: 0;
+  bottom: calc(var(--safe-b) + 6px);
+  left: 50%;
+  display: flex;
+  width: min(100vw - 2 * (var(--safe-l) + 70px), 300px);
+  height: 58px;
+  transform: translateX(-50%);
+}
+/* Two layers that only change their opacity: the glow of the guide and the call of the first time. */
+.tracer::before,
+.tracer::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -7px -7px -12px;
+  border-radius: 15px;
+  background: var(--halo);
+  opacity: 0;
+}
+.tracer.on::before {
+  opacity: 0.55;
+  animation: glow 1.5s ease-in-out infinite alternate;
+}
+@keyframes glow {
+  from {
+    opacity: 0.28;
+  }
+}
+.tracer.fresh:not(.on)::after {
+  animation: call 1.5s ease-out infinite;
+}
+@keyframes call {
+  from {
+    opacity: 0.8;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.12, 1.34);
+  }
+}
+.tracer button {
   border: 0;
-  border-radius: 9px;
   background: var(--ink);
   box-shadow: 0 5px 0 #0e1b21;
   color: #fff;
-  font: 650 12.5px/1.05 var(--text);
+  font: 650 12.5px/1.1 var(--text);
   cursor: pointer;
   pointer-events: auto;
   touch-action: manipulation;
 }
-.eye > .icon {
-  font-size: 19px;
-  color: #8fd6ff;
+.tracer-go {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 7px 0 9px;
+  border-radius: 9px 0 0 9px;
+  text-align: left;
 }
-.eye b {
+.tracer-go > .icon {
+  font-size: 21px;
+  color: var(--halo);
+}
+.tracer-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  white-space: nowrap;
+}
+.tracer-text strong {
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+.tracer-text small {
+  font-size: 12.5px;
+  color: #c9dbe2;
+}
+.stock {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  order: 1;
-  font-size: 15px;
+  padding: 4px 7px 5px;
+  border-radius: 6px;
+  background: var(--sol);
+  color: var(--ink);
+  font: 800 16px/1 var(--text);
   font-variant-numeric: tabular-nums;
 }
-.eye b .icon {
-  font-size: 11px;
-  color: var(--sol);
+.stock .icon {
+  font-size: 12px;
 }
-.eye > span:not(.icon) {
-  grid-column: 1 / -1;
-  order: 2;
+.tracer-auto {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  width: 52px;
+  padding: 0;
+  border-left: 2px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 0 9px 9px 0;
 }
-.eye.on {
-  background: #8fe0ff;
-  box-shadow: 0 5px 0 #3f93b8;
+.tracer-auto i {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 10px;
+  background: #61777f;
+}
+.tracer-auto i::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.14s;
+}
+.tracer-auto[aria-checked='true'] i {
+  background: var(--pasto);
+}
+.tracer-auto[aria-checked='true'] i::after {
+  transform: translateX(14px);
+}
+.tracer-auto:disabled {
+  cursor: default;
+}
+.tracer-auto:disabled > * {
+  opacity: 0.45;
+}
+.tracer.on button {
+  background: var(--halo);
+  box-shadow: 0 5px 0 var(--halo-edge);
   color: var(--ink);
 }
-.eye.on > .icon {
+.tracer.on .tracer-go > .icon,
+.tracer.on .tracer-text small {
   color: var(--ink);
 }
-.eye:active {
+.tracer.on .tracer-text small {
+  font-weight: 750;
+}
+.tracer.on .tracer-auto {
+  border-left-color: rgba(29, 47, 56, 0.2) !important;
+}
+.tracer.on .stock {
+  background: var(--ink);
+  color: #fff;
+}
+.tracer.empty .stock {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+/* Nothing to switch on by itself: the price takes its place. */
+.tracer.empty .tracer-auto {
+  display: none;
+}
+.tracer.empty .tracer-go {
+  border-radius: 9px;
+}
+.tracer button:active:not(:disabled) {
   transform: translateY(4px);
   box-shadow: 0 1px 0 #0e1b21;
 }
-.eye:focus-visible,
+.tracer-tip {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  padding: 5px 11px 6px;
+  border-radius: 6px;
+  background: var(--halo);
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.15;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.tracer-tip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  border: 7px solid transparent;
+  border-top-color: var(--halo);
+  border-bottom: 0;
+  transform: translateX(-50%);
+}
+.tracer button:focus-visible,
 .nudge:focus-visible {
   outline: 4px solid #fff;
   outline-offset: 3px;
@@ -2153,6 +2320,11 @@ input:focus-visible {
   width: min(100% - 28px, 430px);
   transform: translateX(-50%);
   animation: again 0.14s ease-out;
+  /* A tap that falls between two buttons decides nothing. */
+  pointer-events: auto;
+}
+.again:has(.again-go[hidden]) {
+  pointer-events: none;
 }
 @keyframes again {
   from {
@@ -2172,6 +2344,107 @@ input:focus-visible {
 }
 .again-text small {
   font: 650 15px/1.25 var(--text);
+}
+/* "Rebobinar": the same purple as in the locker room, so it is known at once */
+.btn.rewind-go {
+  --face: var(--uva);
+  --side: var(--uva-edge);
+  width: 100%;
+  min-height: 66px;
+  gap: 12px;
+  overflow: hidden;
+  color: #fff;
+  font-size: clamp(22px, 6.4vw, 27px);
+}
+.rewind-go > .icon {
+  font-size: 1.15em;
+  animation: unwind 2.4s cubic-bezier(0.5, 0, 0.2, 1) infinite;
+}
+@keyframes unwind {
+  55%,
+  100% {
+    transform: rotate(-360deg);
+  }
+}
+.rewind-go .stock {
+  margin-left: 2px;
+  font-size: 19px;
+}
+.rewind-clock {
+  position: absolute;
+  inset: auto 0 0;
+  height: 7px;
+  background: var(--sol);
+  transform-origin: left;
+}
+/* Nothing left: it only says that it exists, and lets every tap through. */
+.btn.rewind-go:disabled {
+  justify-self: center;
+  width: auto;
+  min-height: 36px;
+  padding: 4px 10px 5px 12px;
+  gap: 7px;
+  box-shadow: none;
+  background: rgba(29, 47, 56, 0.78);
+  font: 700 15px/1 var(--text);
+  opacity: 0.85;
+  pointer-events: none;
+}
+.rewind-go:disabled > .icon {
+  animation: none;
+}
+.rewind-go:disabled .stock {
+  background: none;
+  color: inherit;
+  padding: 0;
+  font-size: 15px;
+}
+/* The game was about to go on: the second chance takes the big place. */
+.again.offer .rewind-go {
+  min-height: 84px;
+  font-size: clamp(26px, 7.6vw, 32px);
+}
+.again.offer .again-go {
+  --face: var(--paper);
+  --side: var(--edge-paper);
+  width: auto;
+  min-height: 48px;
+  padding: 8px 26px;
+  font: 750 18px/1 var(--text);
+}
+.again.offer .again-go > .icon {
+  display: none;
+}
+/* The film running backwards */
+.tape {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: rgba(58, 32, 118, 0.3);
+  color: #fff;
+  font-size: min(27vw, 27vh, 150px);
+}
+.tape i {
+  position: absolute;
+  inset: -20vh 0;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.13) 0 3px, transparent 3px 11px, rgba(24, 10, 60, 0.14) 11px 13px);
+  animation: scan 0.36s linear infinite;
+}
+@keyframes scan {
+  to {
+    transform: translateY(13vh);
+  }
+}
+.tape .icon {
+  filter: drop-shadow(0 4px 0 rgba(24, 10, 60, 0.45));
+  animation: unwind-fast 0.55s linear infinite;
+}
+@keyframes unwind-fast {
+  to {
+    transform: rotate(-360deg);
+  }
 }
 .btn.again-other {
   min-height: 44px;
@@ -2354,23 +2627,27 @@ input:focus-visible {
   transform: translate(-50%, 12px);
   transition: opacity 0.2s, transform 0.2s;
 }
-/* Sits between the two arrows, clear of the ball. */
-.nudge.left:not([hidden]) ~ .hint {
-  bottom: var(--safe-b);
-  max-width: calc(100vw - 170px);
+/* The bottom belongs to the buttons and the ball is right above: the help goes under the scoreboard. */
+.tracer:not([hidden]) ~ .hint:not(.placed) {
+  top: calc(var(--perch) + 10px);
+  bottom: auto;
+  max-width: min(84vw, 380px);
   padding: 8px 14px;
   font-size: 15px;
 }
+/* One message at a time. */
+.toast.info.on ~ .hint:not(.placed) {
+  opacity: 0;
+}
 /* Over the big button. */
 .hud.deciding .hint {
-  bottom: calc(var(--safe-b) + 176px);
+  bottom: calc(var(--safe-b) + 18px + var(--again-h, 84px));
 }
 .hint.on {
   opacity: 1;
   transform: translate(-50%, 0);
 }
-.hint.placed,
-.nudge.left:not([hidden]) ~ .hint.placed {
+.hint.placed {
   top: var(--hy);
   bottom: auto;
   left: var(--hx);
@@ -2679,12 +2956,14 @@ kbd {
     font-size: 13.5px;
   }
   /* Next to the left arrow: the close-up of the ball takes the right side. */
-  .eye {
-    right: auto;
-    left: calc(var(--safe-l) + 74px);
-    bottom: calc(var(--safe-b) + 6px);
-    width: 92px;
-    height: 58px;
+  .tracer {
+    left: calc(var(--safe-l) + 72px);
+    width: 252px;
+    transform: none;
+  }
+  .tracer:not([hidden]) ~ .hint:not(.placed) {
+    top: auto;
+    bottom: calc(var(--safe-b) + 8px);
   }
   .again {
     width: min(74vw, 520px);
@@ -2805,6 +3084,31 @@ kbd {
 
 /* A shootout board is wide: the streak goes under the pause button */
 @media (max-aspect-ratio: 1/1) {
+  /* Where the left arrow was, next to the guide. */
+  .reaim {
+    top: auto;
+    bottom: calc(var(--safe-b) + 6px);
+    left: var(--safe-l);
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 2px;
+    width: 62px;
+    height: 58px;
+    padding: 0;
+    border-radius: 9px;
+    background: var(--paper);
+    box-shadow: 0 5px 0 var(--edge-paper);
+    color: var(--ink);
+    font: 700 12px/1.05 var(--text);
+    white-space: normal;
+    text-align: center;
+    text-shadow: none;
+    transform: none;
+  }
+  .reaim .icon {
+    font-size: 14px;
+  }
   .hud-top:has(.shootout) .streak {
     position: absolute;
     top: 60px;
@@ -2897,17 +3201,53 @@ kbd {
     width: 50px;
     height: 50px;
   }
-  .eye {
-    width: 66px;
-    height: 60px;
-    bottom: calc(var(--safe-b) + 68px);
+  .reaim {
+    width: 54px;
+    height: 50px;
+    font-size: 11px;
+  }
+  .reaim .icon {
+    font-size: 11px;
+  }
+  .tracer {
+    width: calc(100vw - 2 * (var(--safe-l) + 60px));
+    height: 50px;
+  }
+  .tracer-go {
+    gap: 4px;
+    padding: 0 4px 0 5px;
+  }
+  .tracer-go > .icon {
+    font-size: 15px;
+  }
+  .tracer-text strong {
+    font-size: 12.5px;
+  }
+  .tracer-text small {
+    font-size: 11px;
+  }
+  .tracer .stock {
+    padding: 3px 4px 4px;
+    font-size: 12.5px;
+  }
+  .tracer-auto {
+    width: 39px;
+    font-size: 11.5px !important;
+  }
+  .tracer-auto i {
+    width: 30px;
+    height: 17px;
+  }
+  .tracer-auto i::after {
+    top: 2px;
+    width: 13px;
+    height: 13px;
+  }
+  .tracer-auto[aria-checked='true'] i::after {
+    transform: translateX(11px);
   }
   .hud.deciding .wind {
     visibility: hidden;
-  }
-  /* The close-up of the ball needs the whole width. */
-  .strike:not([hidden]) ~ .eye {
-    bottom: calc(var(--safe-b) - 4px);
   }
   .strike-info {
     gap: 7px;
@@ -2916,9 +3256,8 @@ kbd {
   .strike-info strong {
     font-size: 14px;
   }
-  .nudge.left:not([hidden]) ~ .hint {
-    max-width: calc(100vw - 144px);
-    padding: 7px 10px;
+  .tracer:not([hidden]) ~ .hint:not(.placed) {
+    padding: 6px 10px;
     font-size: 14px;
     line-height: 1.25;
   }
@@ -3140,17 +3479,25 @@ kbd {
     font-size: 48px;
   }
   .again {
-    grid-auto-flow: column;
-    grid-template-columns: 1fr;
+    display: flex;
     align-items: center;
+    justify-content: center;
     bottom: var(--safe-b);
+    width: min(92vw, 660px);
+  }
+  .btn.rewind-go:not(:disabled),
+  .again:not(.offer) .btn.again-go {
+    flex: 1 1 0;
+    width: auto;
+  }
+  .btn.rewind-go:not(:disabled),
+  .again.offer .rewind-go {
+    min-height: 68px;
+    font-size: 23px;
   }
   .btn.again-go {
     min-height: 68px;
     font-size: 25px;
-  }
-  .hud.deciding .hint {
-    bottom: calc(var(--safe-b) + 84px);
   }
   .item-detail {
     grid-template-columns: 1fr minmax(140px, 0.8fr);
@@ -3184,13 +3531,28 @@ kbd {
     top: max(53%, 206px);
   }
   .hint,
-  .nudge.left:not([hidden]) ~ .hint {
+  .tracer:not([hidden]) ~ .hint:not(.placed) {
     bottom: 6px;
     max-width: 68vw;
     padding: 6px 14px;
     border-radius: 6px;
     font-size: 14px;
     text-wrap: pretty;
+  }
+  .tracer {
+    width: 226px;
+    height: 54px;
+  }
+  /* Between the guide and the right arrow. */
+  .tracer:not([hidden]) ~ .hint:not(.placed) {
+    left: calc(var(--safe-l) + 310px);
+    right: calc(var(--safe-r) + 72px);
+    width: fit-content;
+    max-width: none;
+    transform: translate(0, 12px);
+  }
+  .tracer:not([hidden]) ~ .hint.on:not(.placed) {
+    transform: none;
   }
 }
 
@@ -3272,8 +3634,17 @@ kbd {
   .ticker p,
   .result .stars .on,
   .streak.fire::before,
-  .medal.huge {
+  .medal.huge,
+  .tracer::before,
+  .tracer.fresh:not(.on)::after,
+  .rewind-go > .icon,
+  .tape i,
+  .tape .icon {
     animation: none;
+  }
+  /* Still there, only that it does not move. */
+  .tracer.fresh:not(.on)::after {
+    opacity: 0.6;
   }
   .ghost {
     animation-duration: 5s;

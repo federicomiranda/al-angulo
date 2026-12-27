@@ -16,7 +16,7 @@ import {
 } from 'three';
 import { pick, range, type V3 } from '../core/math';
 import { AimArrow } from './aimArrow';
-import { HawkEye } from './hawkEye';
+import { FlightLine } from './flightLine';
 import { edges } from './ribbon';
 
 const MAX = 520;
@@ -236,9 +236,9 @@ export class Effects {
   readonly group = new Group();
   readonly particles = new Particles();
   readonly trail = new Trail();
-  readonly eye = new HawkEye();
+  readonly line = new FlightLine();
   readonly arrow = new AimArrow();
   constructor() {
-    this.group.add(this.particles.mesh, this.trail.mesh, this.eye.group, this.arrow.group);
+    this.group.add(this.particles.mesh, this.trail.mesh, this.line.group, this.arrow.group);
   }
 }

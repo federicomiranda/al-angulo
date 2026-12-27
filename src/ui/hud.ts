@@ -7,6 +7,17 @@ import { h, icon } from './dom';
 
 export type ToastTone = 'goal' | 'save' | 'miss' | 'info';
 export type ZoneId = 0 | 1 | 2 | 3 | 4 | 5;
+export interface AgainBox {
+  /** The way on: "Reintentar" or "Seguir". */
+  label?: string;
+  note?: string;
+  /** A way out next to it. */
+  other?: string;
+  /** "Rebobinar", with what it takes back and how many are left. */
+  rewind?: { count: number; note: string };
+  /** The rewind goes first and the way on is secondary. */
+  offer?: boolean;
+}
 interface Point {
   x: number;
   y: number;
@@ -69,7 +80,7 @@ export class Hud {
     this.reticle,
     h('div.strike-info', this.strikePower, this.strikeName),
   );
-  private readonly backBtn = h('button.reaim', { type: 'button', hidden: true }, icon('retry'), 'Apuntar de nuevo');
+  private readonly backBtn = h('button.reaim', { type: 'button', hidden: true }, icon('target'), 'Apuntar de\u00a0nuevo');
   private readonly ghost = h('div.ghost', { hidden: true }, icon('hand'));
 
   private readonly panelBoxes: SVGPolygonElement[] = [];
@@ -88,13 +99,23 @@ export class Hud {
   private readonly windBox = h('div.wind', { hidden: true }, this.windArrow, h('div', this.windText, h('small', 'viento')));
   private readonly leftBtn = h('button.nudge.left', { type: 'button', 'aria-label': ADJ.left }, icon('back'));
   private readonly rightBtn = h('button.nudge.right', { type: 'button', 'aria-label': ADJ.right }, icon('next'));
-  private readonly eyeCount = h('b');
-  private readonly eyeBtn = h('button.eye', { type: 'button', hidden: true }, icon('eye'), h('span', 'Ojo de Halcón'), this.eyeCount);
+  // "Guía de tiro": the button, its automatic mode and the line that introduces it.
+  private readonly tracerCount = h('b.stock');
+  private readonly tracerState = h('small');
+  private readonly tracerBtn = h('button.tracer-go', { type: 'button' }, icon('tracer'), h('span.tracer-text', h('strong', 'Guía de tiro'), this.tracerState), this.tracerCount);
+  private readonly tracerAuto = h('button.tracer-auto', { type: 'button', role: 'switch', 'aria-label': 'Activar la guía sola en cada tiro' }, h('i'), h('span', 'Auto'));
+  private readonly tracerTip = h('span.tracer-tip', { hidden: true }, 'Tocá y mirá adónde va la pelota');
+  private readonly tracerBox = h('div.tracer', { hidden: true }, this.tracerBtn, this.tracerAuto, this.tracerTip);
   private readonly againNote = h('small');
   private readonly againLabel = h('span');
   private readonly againBtn = h('button.btn.sol.again-go', { type: 'button' }, icon('retry'), h('span.again-text', this.againLabel, this.againNote));
   private readonly otherBtn = h('button.btn.paper.again-other', { type: 'button' });
-  private readonly againBox = h('div.again', { hidden: true }, this.againBtn, this.otherBtn);
+  private readonly rewindNote = h('small');
+  private readonly rewindCount = h('b.stock');
+  private readonly rewindClock = h('i.rewind-clock');
+  private readonly rewindBtn = h('button.btn.rewind-go', { type: 'button' }, icon('rewind'), h('span.again-text', h('span', 'Rebobinar'), this.rewindNote), this.rewindCount, this.rewindClock);
+  private readonly againBox = h('div.again', { hidden: true }, this.rewindBtn, this.againBtn, this.otherBtn);
+  private readonly tape = h('div.tape', { hidden: true, 'aria-hidden': 'true' }, h('i'), icon('rewind'));
   private readonly pressFill = h('i');
   private readonly pressWord = h('b');
   private readonly pressBox = h('div.pressure', { hidden: true, role: 'meter', 'aria-label': 'Presión' }, icon('alert'), h('div.pressure-in', h('div.pressure-text', h('span', 'Presión'), this.pressWord), h('div.pressure-bar', this.pressFill)));
@@ -128,13 +149,15 @@ export class Hud {
       this.ghost,
       this.leftBtn,
       this.rightBtn,
-      this.eyeBtn,
+      this.tracerBox,
       this.toastBox,
       this.hintBox,
+      this.tape,
       this.againBox,
     );
     parent.append(this.root);
     this.adjust(null);
+    addEventListener('resize', () => this.measure());
   }
 
   show(on: boolean): void {
@@ -154,8 +177,9 @@ export class Hud {
     this.adjust(null);
     this.pressure(null);
     this.wind(null);
-    this.eye(null);
+    this.tracer(null);
     this.again(null);
+    this.rewinding(false);
     this.hushAll();
   }
 
@@ -204,28 +228,82 @@ export class Hud {
     setTimeout(() => e.remove(), 1900);
   }
 
-  /** One button to go again, as big as the thumb needs, and maybe a way out next to it. */
-  again(o: { label: string; note?: string; other?: string } | null, pick: ((what: 'again' | 'other') => void) | null = null): void {
+  /**
+   * What to do after a mistake: go again with a button as big as the thumb
+   * needs, take the kick back, or leave. With nothing but an empty stock of
+   * "Rebobinar" it only shows that it exists, and nobody has to answer.
+   */
+  again(o: AgainBox | null, pick: ((what: 'again' | 'other' | 'rewind') => void) | null = null): void {
     this.againBox.hidden = !o;
     this.root.classList.toggle('deciding', !!o);
     if (!o) return;
-    this.againLabel.textContent = o.label;
+    const { rewind } = o;
+    // When the game goes on by itself, the second chance is the biggest thing on the screen.
+    this.againBox.classList.toggle('offer', !!o.offer);
+    this.againBtn.hidden = !o.label;
+    this.againLabel.textContent = o.label ?? '';
     this.againNote.textContent = o.note ?? '';
     this.againNote.hidden = !o.note;
     this.otherBtn.hidden = !o.other;
     this.otherBtn.textContent = o.other ?? '';
+    this.rewindBtn.hidden = !rewind;
+    if (rewind) {
+      this.rewindBtn.disabled = rewind.count === 0;
+      this.rewindNote.textContent = rewind.note;
+      this.rewindNote.hidden = rewind.count === 0;
+      this.rewindCount.textContent = `×${rewind.count}`;
+      this.rewindBtn.setAttribute('aria-label', rewind.count ? `Rebobinar, te quedan ${rewind.count}. ${rewind.note}` : 'Rebobinar: no te queda ninguno');
+    }
+    this.rewindClock.hidden = true;
     this.againBtn.onclick = (): void => pick?.('again');
     this.otherBtn.onclick = (): void => pick?.('other');
+    this.rewindBtn.onclick = (): void => pick?.('rewind');
+    this.root.style.setProperty('--again-h', `${this.againBox.offsetHeight}px`);
   }
 
-  /** "Ojo de Halcón": on or off for this kick, and how many are left or what one costs. */
-  eye(o: { on: boolean; count: number; price: number } | null, onTap: (() => void) | null = null): void {
-    this.eyeBtn.hidden = !o;
-    if (!o) return;
-    this.eyeBtn.classList.toggle('on', o.on);
-    this.eyeBtn.setAttribute('aria-pressed', String(o.on));
-    this.eyeCount.replaceChildren(...(o.on || o.count > 0 ? [`×${o.count}`] : [icon('coin'), String(o.price)]));
-    this.eyeBtn.onclick = onTap;
+  /** What is left of an offer that does not wait for ever, 1..0. */
+  againClock(k: number): void {
+    this.rewindClock.hidden = false;
+    this.rewindClock.style.transform = `scaleX(${k.toFixed(3)})`;
+  }
+
+  /** The film runs backwards. */
+  rewinding(on: boolean): void {
+    this.tape.hidden = !on;
+  }
+
+  /** "Guía de tiro": on or off for this kick, how many are left or what one costs, and the automatic mode. */
+  tracer(o: { on: boolean; auto: boolean; count: number; price: number; fresh: boolean; tip: boolean } | null, onTap: (() => void) | null = null, onAuto: (() => void) | null = null): void {
+    const was = this.tracerBox.hidden;
+    this.tracerBox.hidden = !o;
+    if (!o) {
+      this.floor = 0;
+      return;
+    }
+    const { on, auto, count, price } = o;
+    this.tracerBox.classList.toggle('on', on);
+    this.tracerBox.classList.toggle('fresh', o.fresh);
+    this.tracerBox.classList.toggle('empty', !on && count === 0);
+    this.tracerTip.hidden = !o.tip;
+    this.tracerState.textContent = on ? 'Activada' : count ? 'Tocá para verla' : 'Comprar una';
+    this.tracerCount.replaceChildren(...(on || count ? [`×${count}`] : [icon('coin'), String(price)]));
+    this.tracerBtn.setAttribute('aria-pressed', String(on));
+    this.tracerBtn.setAttribute('aria-label', on || count ? `Guía de tiro, te quedan ${count}` : `Guía de tiro: comprar una por ${price} monedas`);
+    this.tracerAuto.setAttribute('aria-checked', String(auto));
+    this.tracerAuto.disabled = count === 0;
+    this.tracerBtn.onclick = onTap;
+    this.tracerAuto.onclick = onAuto;
+    if (was) this.measure();
+  }
+
+  /** Top of whatever sits at the bottom of the screen while a kick is lined up, in pixels. */
+  get deck(): number {
+    return this.floor || innerHeight;
+  }
+  private floor = 0;
+
+  private measure(): void {
+    this.floor = this.tracerBox.hidden ? 0 : this.tracerBox.getBoundingClientRect().top;
   }
 
   /** Clears a notice once the player gets going. Shouts stay. */
@@ -239,6 +317,9 @@ export class Hud {
     box.classList.toggle('on', !!text);
     if (!text) return;
     box.textContent = text;
+    // Upright, the bottom belongs to the buttons: the help goes under the scoreboard.
+    const top = Math.max(...[this.top, this.windBox, this.streakBox].map((e) => (e.hidden ? 0 : e.getBoundingClientRect().bottom)));
+    box.style.setProperty('--perch', `${Math.round(top)}px`);
     box.classList.toggle('placed', !!at);
     if (at) for (const [k, v] of [['--hx', at.x], ['--hy', at.y], ['--hw', at.width]] as const) box.style.setProperty(k, `${Math.round(v)}px`);
   }

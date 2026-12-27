@@ -1,5 +1,5 @@
 /** What a key means while a play is on. */
-export type KeyAction = 'left' | 'right' | 'up' | 'down' | 'ok' | 'undo' | 'turnLeft' | 'turnRight' | 'eye';
+export type KeyAction = 'left' | 'right' | 'up' | 'down' | 'ok' | 'undo' | 'turnLeft' | 'turnRight' | 'guide';
 
 const ACTIONS: Record<string, KeyAction> = {
   ArrowLeft: 'left',
@@ -17,7 +17,9 @@ const ACTIONS: Record<string, KeyAction> = {
   KeyR: 'undo',
   KeyQ: 'turnLeft',
   KeyE: 'turnRight',
-  KeyH: 'eye',
+  KeyG: 'guide',
+  // Where it used to be, for the hands that remember.
+  KeyH: 'guide',
 };
 
 /** Goal zones, as they look on the keyboard: 0-2 on top, 3-5 below. */

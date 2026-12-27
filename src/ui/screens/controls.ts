@@ -87,7 +87,8 @@ function kickPage(): HTMLElement {
     ),
     h('p.how-tip', h('b', 'Para pasar la barrera: '), 'fuerza media y golpe en la mitad de abajo. O girá la vista y buscala por afuera, con rosca.'),
     h('p.how-tip', h('b', 'Girar la vista: '), 'en los tiros libres la pelota no se mueve, pero vos sí. Arrastrá al costado o usá las flechas de abajo.'),
-    h('p.how-tip', h('b', 'Ojo de Halcón: '), 'dibuja el vuelo entero, exacto, con efecto y viento. Se gasta uno por tiro.'),
+    h('p.how-tip', h('b', 'Guía de tiro: '), 'el botón de abajo dibuja el vuelo exacto, con efecto y viento. Se gasta una al patear, no al apuntar de nuevo. Con Auto se prende sola en cada tiro.'),
+    h('p.how-tip', h('b', 'Rebobinar: '), 'si errás, o si te hacen un gol de penal, volvés atrás y ese tiro no cuenta. Se compran en el Vestuario.'),
   );
 }
 
@@ -120,8 +121,9 @@ function keysPage(): HTMLElement {
     ['Mover el golpe', key('←', '→', '↑', '↓')],
     ['Patear', key('Espacio')],
     ['Apuntar de nuevo', key('R')],
-    ['Ojo de Halcón', key('H')],
+    ['Guía de tiro', key('G')],
     ['Reintentar', key('Espacio')],
+    ['Rebobinar', key('R')],
     ['Volar arriba', key('Q', 'W', 'E')],
     ['Volar abajo', key('A', 'S', 'D')],
     ['Cabecear', key('←', '→', '↑', '↓', 'Espacio')],

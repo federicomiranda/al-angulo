@@ -23,7 +23,16 @@ Penales, tiros libres y pases se patean igual, en dos pasos:
 1. **Puntería y fuerza.** Arrastrá hacia atrás desde cualquier lugar, como una gomera. Más lejos es más fuerza (0 a 100), y a los costados apuntás. Si arrastrás hacia adelante, apuntás directo. Pasando los 90 la puntería tiembla.
 2. **Dónde le pegás.** Se abre la pelota de cerca. Abajo la levanta y cae, al medio sale seca, arriba va al ras. A la derecha dobla a la izquierda, y al revés. Al soltar, patea.
 
-En el paso 1 solo se ve una flecha corta en el pasto, con la dirección. El recorrido completo es el **Ojo de Halcón**: se compra con monedas en el Vestuario y se gasta uno por tiro. Corre la misma simulación de 240 pasos por segundo que después mueve la pelota, con viento y efecto, así que la pelota pasa por donde marca la línea. Si cargás en la zona roja (90 a 100), la línea tiembla con la puntería y queda fija al soltar.
+En el paso 1 solo se ve una flecha corta en el pasto, con la dirección. El recorrido completo lo muestra la **Guía de tiro**, uno de los dos extras.
+
+### Extras
+
+Se compran con monedas en el Vestuario, de a uno o en pack. Se arranca con 3 guías y 1 Rebobinar.
+
+- **Guía de tiro:** el botón está abajo, mientras apuntás. Al tocarlo se prende y dibuja el vuelo exacto de la pelota. Se gasta recién al patear: si volvés a apuntar o la apagás, no perdés nada. Con **Auto** se prende sola en cada tiro hasta que se terminen las guías o la apagues. Corre la misma simulación de 240 pasos por segundo que después mueve la pelota, con viento y efecto, así que la pelota pasa por donde marca la línea. Si cargás en la zona roja (90 a 100), la línea tiembla con la puntería y queda fija al soltar.
+- **Rebobinar (↺):** aparece cuando errás un tiro o te meten un gol. La jugada vuelve atrás y se repite como si no hubiera pasado: recuperás el intento, la racha y la guía que hayas gastado. En los penales en contra, el pateador vuelve a elegir dónde patear. Está en todos los modos, menos en la práctica del Desafío del Día.
+
+### Cada jugada
 
 - **Tiros libres:** la pelota no se mueve del lugar de la falta. Las flechas de la pantalla, o un arrastre hacia el costado, giran la vista hasta 25° para cada lado.
 - **Atajar:** en **6 zonas** tocás un panel; en **Toque libre**, el punto exacto del arco. Se cambia en la pausa o en Controles. La cadera dice más que los ojos, y en las rondas finales los dos mienten.
@@ -37,8 +46,9 @@ En el paso 1 solo se ve una flecha corta en el pasto, con la dirección. El reco
 | Apuntar y cargar | ↑ empieza a cargar. Después, flechas o WASD, y Espacio o Enter para fijar |
 | Elegir el golpe | Flechas o WASD, y Espacio o Enter para patear. R o Retroceso vuelve a apuntar |
 | Girar la vista | ← y → (o A y D) antes de cargar. Q y E en cualquier momento de la puntería |
-| Ojo de Halcón | H |
-| Reintentar | Espacio o Enter |
+| Guía de tiro | G |
+| Rebobinar | R |
+| Reintentar o seguir | Espacio o Enter |
 | Atajar | 1 a 6, o Q W E / A S D, en el orden de los paneles |
 | Cabecear | Flechas o WASD para apuntar, y Espacio o Enter en el momento justo |
 | Pausa | Escape |
@@ -71,8 +81,8 @@ En el paso 1 solo se ve una flecha corta en el pasto, con la dirección. El reco
 | `src/game/plays` | Las jugadas: patear, atajar, pasar y festejar. `control.ts` maneja los dos pasos y `header.ts` el cabezazo |
 | `src/game/modes` | Copa, niveles, carrera, desafío diario, muerte súbita y tutorial |
 | `src/game/data` | Selecciones, los 30 niveles, los goles históricos (`goals.ts`), las situaciones de partido y el vestuario |
-| `src/game` | Reglas sin gráficos: golazos (`feats.ts`), racha (`streak.ts`), mejoras (`skills.ts`), día (`daily.ts`), muerte súbita (`survival.ts`) y guardado (`save.ts`) |
-| `src/fx` | Flecha, Ojo de Halcón, estela, fuego y papelitos de festejo |
+| `src/game` | Reglas sin gráficos: golazos (`feats.ts`), racha (`streak.ts`), mejoras (`skills.ts`), día (`daily.ts`), muerte súbita (`survival.ts`), extras (`stock.ts`) y guardado (`save.ts`). `tape.ts` filma cada jugada para poder rebobinarla |
+| `src/fx` | Flecha, Guía de tiro (`flightLine.ts`), estela, fuego y papelitos de festejo |
 | `src/audio` | Sonidos sintetizados |
 | `src/ui` | HUD, pantallas y estilos |
 

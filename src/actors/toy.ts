@@ -476,16 +476,62 @@ export class Toy {
     const up = now[POSE_SIZE - 3]!;
     const fwd = now[POSE_SIZE - 2]!;
     this.stretch += (now[POSE_SIZE - 1]! - this.stretch) * k;
-    const long = 1 + this.stretch;
-    for (const s of SIDES) {
-      bones[`upper${s}`].scale.y = bones[`lower${s}`].scale.y = long;
-      bones[`fore${s}`].position.y = bones[`hand${s}`].position.y = -ARM * long;
-    }
+    this.lengthen();
     const hips = bones.hips.position;
     // Planted clips stand on whichever sole is lower, so nobody floats or sinks.
     const stand = this.clip.plant ? this.standing() : 0.8;
     hips.y += (stand + up - hips.y) * (this.clip.plant ? Math.min(1, k * 1.6) : k);
     hips.z += (fwd - hips.z) * k;
+  }
+
+  private lengthen(): void {
+    const { bones } = this;
+    const long = 1 + this.stretch;
+    for (const s of SIDES) {
+      bones[`upper${s}`].scale.y = bones[`lower${s}`].scale.y = long;
+      bones[`fore${s}`].position.y = bones[`hand${s}`].position.y = -ARM * long;
+    }
+  }
+
+  /** Numbers that hold a whole stance: place, turn, hips, arms and three per joint. */
+  static readonly STANCE = 9 + JOINTS.length * 3;
+
+  /** Writes the stance of this moment in a table. */
+  record(out: Float32Array, at: number): void {
+    const { position: p, rotation: r } = this.group;
+    const hips = this.bones.hips.position;
+    out[at] = p.x;
+    out[at + 1] = p.y;
+    out[at + 2] = p.z;
+    out[at + 3] = r.x;
+    out[at + 4] = r.y;
+    out[at + 5] = r.z;
+    out[at + 6] = hips.y;
+    out[at + 7] = hips.z;
+    out[at + 8] = this.stretch;
+    for (let i = 0; i < JOINTS.length; i++) {
+      const b = this.bones[JOINTS[i]!].rotation;
+      out[at + 9 + i * 3] = b.x;
+      out[at + 10 + i * 3] = b.y;
+      out[at + 11 + i * 3] = b.z;
+    }
+  }
+
+  /** Takes the stance between two of the table, `k` of the way from `a` to `b`. */
+  recall(d: Float32Array, a: number, b: number, k: number, dt: number): void {
+    const m = (j: number): number => d[a + j]! + (d[b + j]! - d[a + j]!) * k;
+    const turn = d[b + 4]! - d[a + 4]!;
+    this.group.position.set(m(0), m(1), m(2));
+    // Always the short way round.
+    this.group.rotation.set(m(3), d[a + 4]! + Math.atan2(Math.sin(turn), Math.cos(turn)) * k, m(5));
+    const hips = this.bones.hips.position;
+    hips.y = m(6);
+    hips.z = m(7);
+    this.stretch = m(8);
+    this.lengthen();
+    for (let i = 0; i < JOINTS.length; i++) this.bones[JOINTS[i]!].rotation.set(m(9 + i * 3), m(10 + i * 3), m(11 + i * 3));
+    this.freshCapsules = true;
+    this.updateFace(dt);
   }
 
   /** Height of the hips that leaves the lowest sole on the grass. */

@@ -80,7 +80,7 @@ describe('the strike point', () => {
   });
 });
 
-describe('Ojo de Halcón', () => {
+describe('Guía de tiro', () => {
   const kicks: [number, Strike, V3][] = [
     [0.56, { x: 0.8, y: -0.6 }, v3(4, 0, -2)],
     [0.95, { x: -0.9, y: 0.1 }, v3(-5, 0, 3)],

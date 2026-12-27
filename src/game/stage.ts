@@ -21,6 +21,8 @@ import { BALLS } from './data/shop';
 import { KickControl } from './plays/control';
 import { HeaderControl } from './plays/header';
 import { makeProps } from './props';
+import type { Stock } from './stock';
+import { Tape } from './tape';
 
 /** Thrown into every pending wait when the player leaves a match. */
 export class Cancelled extends Error {
@@ -49,6 +51,9 @@ interface Ground {
   pitch: Pitch;
 }
 
+/** Seconds that an offer to take a kick back stays, when the game would go on by itself. */
+const OFFER = 4;
+
 const GOAL_PLANE = new Plane(new Vector3(0, 0, 1), 0);
 const GROUND = new Plane(new Vector3(0, 1, 0), -BALL_R);
 
@@ -71,6 +76,10 @@ export class Stage {
   readonly strikeBall: StrikeBall;
   readonly control: KickControl;
   readonly heading: HeaderControl;
+  /** The last kick on film, for whoever wants it back. */
+  readonly tape: Tape;
+  /** "Rebobinar" left to use. */
+  rewinds: Stock | null = null;
   pitch!: Pitch;
   stadium!: Stadium;
   paused = false;
@@ -105,6 +114,7 @@ export class Stage {
     this.strikeBall = new StrikeBall(this.engine);
     this.control = new KickControl(this);
     this.heading = new HeaderControl(this);
+    this.tape = new Tape(this.ballMesh.mesh, this.director);
     const { scene } = this.engine;
     scene.add(this.goal.group, this.ballMesh.mesh, this.fx.group);
     this.setStadium(opts.stadium);
@@ -166,12 +176,18 @@ export class Stage {
     return t;
   }
 
+  /** Everybody on the pitch. */
+  get cast(): Iterable<Toy> {
+    return this.toys;
+  }
+
   removeToy(t: Toy): void {
     this.toys.delete(t);
     t.dispose();
   }
 
   clearToys(): void {
+    this.tape.eject();
     for (const t of this.toys) this.removeToy(t);
   }
 
@@ -246,32 +262,39 @@ export class Stage {
 
   /**
    * Waits for the player to go again. The button shows at once, and with
-   * `anywhere` a tap on the pitch is enough. The space bar always works.
+   * `anywhere` a tap on the pitch is enough. The space bar always works. With
+   * `rewind`, the kick can be taken back: it says what no longer counts.
    */
-  async again(o: { label: string; note?: string; other?: string; anywhere?: boolean }): Promise<'again' | 'other'> {
+  async again(o: { label: string; note?: string; other?: string; anywhere?: boolean; rewind?: string; offer?: boolean; seconds?: number }): Promise<'again' | 'other' | 'rewind'> {
     const guard = this.untilCancelled();
+    const count = this.rewinds?.count() ?? 0;
+    const rewind = o.rewind && this.rewinds ? { count, note: o.rewind } : undefined;
     try {
       return await Promise.race([
         guard.promise,
-        new Promise<'again' | 'other'>((resolve) => {
-          const go = (what: 'again' | 'other'): void => {
-            this.audio.tap();
+        new Promise<'again' | 'other' | 'rewind'>((resolve) => {
+          const go = (what: 'again' | 'other' | 'rewind'): void => {
+            if (what !== 'rewind') this.audio.tap();
             resolve(what);
           };
-          this.hud.again(o, go);
+          this.hud.again({ ...o, rewind }, go);
           const born = performance.now();
           this.keys.use({
             press: (code) => {
-              if (actionOf(code) !== 'ok') return false;
-              go('again');
+              const a = actionOf(code);
+              if (a === 'ok') go('again');
+              else if (a === 'undo' && rewind && count > 0) go('rewind');
+              else return false;
               return true;
             },
           });
+          if (o.seconds) this.offerLeft = { left: o.seconds, of: o.seconds, done: () => resolve('again') };
           if (!o.anywhere) return;
+          // The finger that was still on the glass does not count, and less with something at stake.
+          const grace = o.offer ? 700 : 220;
           this.input.use({
             start: () => {
-              // The finger that was still on the glass does not count.
-              if (performance.now() - born > 220) go('again');
+              if (performance.now() - born > grace) go('again');
               return false;
             },
             move: () => {},
@@ -282,9 +305,55 @@ export class Stage {
       ]);
     } finally {
       guard.release();
+      this.offerLeft = null;
       this.hud.again(null);
       this.keys.use(null);
       this.input.use(null);
+    }
+  }
+  private offerLeft: { left: number; of: number; done: () => void } | null = null;
+
+  /**
+   * After a mistake the game would walk away from: a chance to take it back.
+   * `last` is for the one that ends it all, which waits for an answer. With
+   * none left, everything goes on at its usual pace.
+   */
+  async offer(note: string, last = false): Promise<boolean> {
+    if (this.canRewind) return (await this.again({ label: 'Seguir', rewind: note, offer: true, anywhere: !last, seconds: last ? undefined : OFFER })) === 'rewind';
+    this.hud.again({ rewind: { count: 0, note } });
+    try {
+      await this.waitOrTap(last ? 0.9 : 1.35, 0.35);
+    } finally {
+      this.hud.again(null);
+    }
+    return false;
+  }
+
+  get canRewind(): boolean {
+    return (this.rewinds?.count() ?? 0) > 0;
+  }
+
+  /** Runs the last kick backwards, down to the moment it was taken. */
+  async rewind(): Promise<void> {
+    this.resetTime();
+    this.calm();
+    this.goal.reset();
+    this.ball.active = false;
+    const calmly = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const seconds = this.tape.back(calmly);
+    this.hud.hushAll();
+    this.hud.hint(null);
+    this.hud.rewinding(true);
+    this.audio.rewind(seconds);
+    navigator.vibrate?.([12, 30, 12, 30, 12]);
+    this.fx.trail.clear();
+    if (!calmly) this.fx.trail.start(0.9, '#b79bff', 0.16);
+    try {
+      await this.wait(seconds, true);
+    } finally {
+      this.hud.rewinding(false);
+      this.fx.trail.clear();
+      this.tape.eject();
     }
   }
 
@@ -302,6 +371,10 @@ export class Stage {
   private update(real: number): void {
     this.audio.update(real);
     if (this.paused) return;
+    if (this.tape.running) {
+      this.updateTape(real);
+      return;
+    }
     if (this.slowLeft > 0) this.slowLeft -= real;
     else this.slowTarget = 1;
     this.timeScale = damp(this.timeScale, this.slowTarget, this.slowTarget < this.timeScale ? 22 : 7, real);
@@ -319,10 +392,30 @@ export class Stage {
     this.director.update(real);
     this.fx.particles.update(dt);
     this.fx.trail.update(this.shown, this.engine.camera, this.ball.active);
-    this.fx.eye.update(this.engine.camera, real);
+    this.fx.line.update(this.engine.camera, real);
     this.pitch.update(real);
     this.stadium.update(real);
+    this.tape.film(real);
+    if (this.offerLeft) {
+      const o = this.offerLeft;
+      o.left -= real;
+      this.hud.againClock(Math.max(0, o.left / o.of));
+      if (o.left <= 0) o.done();
+    }
+    this.tick(dt, real);
+  }
 
+  /** Nobody decides anything while the film runs backwards. */
+  private updateTape(real: number): void {
+    this.tape.step(real, this.shown);
+    this.fx.particles.update(real);
+    this.fx.trail.update(this.shown, this.engine.camera, true);
+    this.pitch.update(real);
+    this.stadium.update(real);
+    this.tick(real, real);
+  }
+
+  private tick(dt: number, real: number): void {
     let due = false;
     for (const w of this.waiters) {
       w.left -= w.real ? real : dt;
@@ -352,7 +445,7 @@ export class Stage {
     this.goal.reset();
     this.netHit = false;
     this.fx.trail.clear();
-    this.fx.eye.hide();
+    this.fx.line.hide();
     this.shown.x = x;
     this.shown.y = BALL_R;
     this.shown.z = z;

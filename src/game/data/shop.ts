@@ -90,9 +90,22 @@ export const BALLS: readonly BallItem[] = [
   { id: 'oro', name: 'Dorada', blurb: 'La que se guarda en la vitrina.', price: 1000, stars: 40, design: { style: 'classic', base: '#f2bd3a', mark: '#9a6210', extra: '#fff0b0', shiny: true } },
 ];
 
-/** "Ojo de Halcón": coins for one, and for a handful. */
-export const EYE_PRICE = 20;
-export const EYE_PACK = { n: 6, price: 90 };
+/** What is bought to be used up. */
+export type ExtraId = 'guides' | 'rewinds';
+export interface ExtraItem {
+  name: string;
+  blurb: string;
+  /** Coins for one, and for a handful. */
+  price: number;
+  pack: { n: number; price: number };
+  /** A few to try, for whoever starts and for whoever comes back. */
+  gift: number;
+}
+export const EXTRAS: Record<ExtraId, ExtraItem> = {
+  guides: { name: 'Guía de tiro', blurb: 'Dibuja el vuelo exacto de la pelota, del botín al arco. Se gasta al patear.', price: 20, pack: { n: 6, price: 90 }, gift: 3 },
+  rewinds: { name: 'Rebobinar', blurb: '¿Erraste, o te la metieron? Volvé atrás y jugala de nuevo, como si nada.', price: 30, pack: { n: 5, price: 120 }, gift: 1 },
+};
+export const EXTRA_IDS = Object.keys(EXTRAS) as ExtraId[];
 
 /** Price in coins and stars needed. The first one is where everybody starts. */
 const STADIUM_PRICES: Record<string, [number, number]> = {

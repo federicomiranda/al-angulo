@@ -209,7 +209,9 @@ describe('save', () => {
     expect(s.levels[1]!.mask).toBe(0);
     expect(s.levels[2]).toEqual({ mask: 5, best: 3 });
     expect(s.skills).toEqual({ potencia: 0, rosca: 5, control: 0, reflejos: 0 });
-    expect(s.eyes).toBe(0);
+    expect(s.guides).toBe(0);
+    expect(s.rewinds).toBe(fresh().rewinds);
+    expect(s.autoGuide).toBe(false);
     expect(s.feats.palo).toBe(2);
     expect(s.daily).toEqual(fresh().daily);
     expect(s.levels).toHaveLength(LEVELS.length);
@@ -237,9 +239,20 @@ describe('save', () => {
     const s = sanitize({ v: 1, coins: 50, owned: { stadium: ['sol', 'noche'], ball: ['clasica'] }, equipped: { stadium: 'noche' } });
     expect(s.equipped.stadium).toBe('noche');
     expect(s.owned.stadium).toEqual(['potrero', 'sol', 'noche']);
-    expect(s.eyes).toBe(fresh().eyes);
+    expect(s.guides).toBe(3);
+    expect(s.rewinds).toBe(1);
+    expect(s.seen.guide).toBe(false);
     expect(s.survival.best).toBe(0);
     expect(sanitize(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+
+  it('turns every "Ojo de Halcón" into a "Guía de tiro"', () => {
+    expect(sanitize({ v: 1, eyes: 11 }).guides).toBe(11);
+    expect(sanitize({ v: 1, eyes: 0 }).guides).toBe(0);
+    // Once it has been written with the new name, the old one says nothing.
+    expect(sanitize({ v: 1, eyes: 11, guides: 2, rewinds: 0, autoGuide: true })).toMatchObject({ guides: 2, rewinds: 0, autoGuide: true });
+    expect(sanitize({ v: 1, eyes: 11 })).not.toHaveProperty('eyes');
+    expect(sanitize({ v: 1, guides: 'x', rewinds: -3 })).toMatchObject({ guides: 3, rewinds: 0 });
   });
 
   it('brings back a career in progress exactly as it was', () => {

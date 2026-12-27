@@ -91,6 +91,7 @@ async function tryLevel(app: App, i: number, play: ShootPlay, board: LevelBoard)
   const over = (): boolean => left === 0 || score >= spec.goal.n || score + bestKick(spec) * left < spec.goal.n;
 
   play.onOutcome = (r) => {
+    const before = { score, left, classy };
     left--;
     const add = scoreOf(spec, r);
     score += add;
@@ -99,30 +100,44 @@ async function tryLevel(app: App, i: number, play: ShootPlay, board: LevelBoard)
     if (r.outcome === 'gol' && !add) stage.hud.hint(`Lindo gol, pero acá suman ${amount(spec, 2).slice(2)}`);
     else if (star) stage.hud.hint('Tercera estrella en el bolsillo');
     board.update(score, left, classy);
-    const echo = app.scored(r);
-    if (r.outcome === 'gol') return echo;
-    return { ...echo, next: over() ? 'end' : 'retry', note: left === 1 ? 'Último tiro' : `Te quedan ${left} tiros` };
+    const { undo, ...echo } = app.scored(r);
+    const back = (): void => {
+      undo?.();
+      ({ score, left, classy } = before);
+      board.update(score, left, classy);
+    };
+    if (r.outcome === 'gol') return { ...echo, undo: back };
+    return { ...echo, undo: back, next: over() ? 'end' : 'retry', note: left === 1 ? 'Último tiro' : `Te quedan ${left} tiros` };
   };
-  while (!over()) {
+  const kicks = async (): Promise<void> => {
+    while (!over()) await kick();
+  };
+  const kick = async (): Promise<void> => {
     if (guide) void stage.wait(0.9, true).then(() => play.showGuide(), () => {});
     else if (!save.data.seen.orbit) app.teachOrbit();
     guide = false;
     if (left === 1 && spec.kicks > 1) stage.hud.toast('Último tiro', 'info', '', 1.1, 'mid');
     await play.take();
     stage.hud.hint(null);
-  }
+  };
 
-  const got = starsFor(spec, score, left, classy);
-  if (!got) {
+  await kicks();
+  while (!starsFor(spec, score, left, classy)) {
     // No cards and no curtains: straight back to the ball.
     const { goal } = spec;
     stage.hud.hint(score ? `Te quedaste en ${amount(spec, score)} de ${goal.n}. ${spec.tip}` : spec.tip);
-    const what = await stage.again({ label: 'Reintentar', note: `Nivel ${i + 1} desde cero`, other: 'Niveles' });
+    const what = await stage.again({ label: 'Reintentar', note: `Nivel ${i + 1} desde cero`, other: 'Niveles', rewind: 'El último tiro no cuenta' });
     stage.hud.hint(null);
     stage.hud.hushAll();
+    if (what === 'rewind') {
+      await play.rewind();
+      await kicks();
+      continue;
+    }
     play.rush();
     return what === 'again' ? 'retry' : 'list';
   }
+  const got = starsFor(spec, score, left, classy);
 
   const before = save.data.levels[i]!;
   const mask = before.mask | got;

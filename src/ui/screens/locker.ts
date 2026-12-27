@@ -1,7 +1,7 @@
 import type { App } from '../../app';
 import { GOALS } from '../../game/data/goals';
 import { LEVELS } from '../../game/data/levels';
-import { BALLS, BOOTS, EYE_PACK, EYE_PRICE, KITS, STADIUM_ITEMS, lockerKit, type BallItem, type BootItem, type KitItem, type StadiumItem } from '../../game/data/shop';
+import { BALLS, BOOTS, EXTRAS, EXTRA_IDS, KITS, STADIUM_ITEMS, lockerKit, type BallItem, type BootItem, type ExtraId, type KitItem, type StadiumItem } from '../../game/data/shop';
 import { FEATS, FEAT_IDS } from '../../game/feats';
 import type { Slot } from '../../game/save';
 import { SKILLS, SKILL_MAX, SKILL_PRICES } from '../../game/skills';
@@ -119,6 +119,32 @@ export function lockerScreen(app: App): Promise<void> {
     const buy = (price: number, onBuy: () => void, aria: string): HTMLElement =>
       button([icon('coin'), String(price)], { cls: `buy ${save.data.coins >= price ? 'sol' : 'paper'}`, disabled: save.data.coins < price, aria, onTap: onBuy });
 
+    /** Things that are used up: what they do, how many are left, and one or a handful more. */
+    const extra = (id: ExtraId): HTMLElement => {
+      const { name, blurb, price, pack } = EXTRAS[id];
+      const offer = (n: number, cost: number): HTMLElement =>
+        h(
+          'div.extra-buy',
+          h('small', n === 1 ? (id === 'guides' ? 'Una' : 'Uno') : `Pack de ${n}`),
+          buy(
+            cost,
+            () =>
+              pay(cost, (d) => {
+                d[id] += n;
+                // The next kick shows where they are.
+                if (id === 'guides') d.seen.guide = false;
+              }),
+            `Comprar ${n} de ${name} por ${cost} monedas`,
+          ),
+        );
+      return h(
+        'div',
+        { class: `skill extra ${id}` },
+        h('div.extra-head', icon(id === 'guides' ? 'tracer' : 'rewind', 'extra-icon'), h('div.skill-text', h('strong', name), h('span', blurb)), h('b.stock', { 'aria-label': `Te quedan ${save.data[id]}` }, `×${save.data[id]}`)),
+        h('div.extra-shop', offer(1, price), offer(pack.n, pack.price)),
+      );
+    };
+
     const training = (): HTMLElement =>
       h(
         'div.training',
@@ -140,30 +166,7 @@ export function lockerScreen(app: App): Promise<void> {
                 ),
           );
         }),
-        h(
-          'div.skill.eyes',
-          h('div.skill-text', h('strong', icon('eye'), 'Ojo de Halcón', h('b', `×${save.data.eyes}`)), h('span', 'Dibuja el vuelo completo de un tiro, hasta el arco.')),
-          h(
-            'div.eye-shop',
-            ...[
-              { n: 1, price: EYE_PRICE },
-              { n: EYE_PACK.n, price: EYE_PACK.price },
-            ].map(({ n, price }) =>
-              h(
-                'label',
-                h('small', n === 1 ? 'Uno' : `Pack de ${n}`),
-                buy(
-                  price,
-                  () =>
-                    pay(price, (d) => {
-                      d.eyes += n;
-                    }),
-                  `Comprar ${n} por ${price} monedas`,
-                ),
-              ),
-            ),
-          ),
-        ),
+        ...EXTRA_IDS.map(extra),
       );
 
     const cabinet = (): HTMLElement => {

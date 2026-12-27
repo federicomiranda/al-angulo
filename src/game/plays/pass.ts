@@ -47,6 +47,8 @@ export interface PassResult {
   at: Spot;
   /** The header that the player aimed, when the ball came in the air. */
   header: HeadedShot | null;
+  /** It went wrong and the player took it back: the move starts again. */
+  rewound?: boolean;
 }
 
 interface Guard {
@@ -256,6 +258,10 @@ export class PassPlay implements Scenelet {
       if (o.teach) stage.control.teach();
       const r = await Promise.race([result, guard.promise]);
       await this.epilogue(r);
+      if (!r.rewound) return r;
+      stage.scenelet = null;
+      stage.rewinds?.spend();
+      await stage.rewind();
       return r;
     } finally {
       guard.release();
@@ -293,6 +299,7 @@ export class PassPlay implements Scenelet {
     }
     this.keeper.place(clamp(this.ball0.x * 0.1, -1.6, 1.6), 0.8, 0);
     this.keeper.play('keeperReady').snap();
+    stage.tape.load(stage.cast);
     const mid = { x: (this.ball0.x + f.x) / 2, z: (this.ball0.z + f.z) / 2 };
     stage.pitch.focus(lerp(this.ball0.x, f.x, 0.28), lerp(this.ball0.z, f.z, 0.28));
     stage.engine.focusShadows(mid.x, mid.z, Math.max(13, Math.hypot(f.x - this.ball0.x, f.z - this.ball0.z) * 0.72));
@@ -311,6 +318,7 @@ export class PassPlay implements Scenelet {
     this.kick = launchKick(aim, strike, this.base, this.stats);
     this.phase = 'kick';
     this.t = 0;
+    stage.tape.roll();
     this.calm();
     stage.hud.hint(null);
     stage.resetTime();
@@ -712,6 +720,7 @@ export class PassPlay implements Scenelet {
   private settle(reason: PassResult['reason'], at: Spot, header: HeadedShot | null = null): void {
     if (this.phase === 'after') return;
     this.phase = 'after';
+    this.stage.tape.mark();
     this.calm();
     const ok = reason === 'control' || reason === 'primera' || reason === 'cabeza' || reason === 'pared';
     this.finish?.({ ok, reason, at: { x: at.x, z: at.z }, header });
@@ -781,24 +790,26 @@ export class PassPlay implements Scenelet {
       return;
     }
     mate.mood = 'sad';
+    const seconds = stage.canRewind ? 60 : 1.7;
     if (r.reason !== 'cortado') mate.play('slump');
-    if (r.reason === 'paso') hud.toast('¡Se le pasó!', 'miss', 'Tocá el arco justo cuando se cierra el aro');
+    if (r.reason === 'paso') hud.toast('¡Se le pasó!', 'miss', 'Tocá el arco justo cuando se cierra el aro', seconds);
     else if (r.reason === 'cortado') {
       audio.body();
-      hud.toast('¡La cortaron!', 'miss', this.cutNote());
+      hud.toast('¡La cortaron!', 'miss', this.cutNote(), seconds);
     } else if (r.reason === 'robo') {
       ball.active = false;
       audio.body();
-      hud.toast('¡Te la robaron!', 'miss', 'Pasala antes de que se cierre el aro rojo');
+      hud.toast('¡Te la robaron!', 'miss', 'Pasala antes de que se cierre el aro rojo', seconds);
     } else if (r.reason === 'arquero') {
       audio.glove();
-      hud.toast('¡Del arquero!', 'miss', 'Más lejos del arco');
+      hud.toast('¡Del arquero!', 'miss', 'Más lejos del arco', seconds);
     } else if (r.reason === 'fuerte') {
       audio.body();
-      hud.toast('¡Muy fuerte!', 'miss', 'No la pudo dominar');
-    } else hud.toast(this.shortBall() ? '¡Corta!' : '¡Muy larga!', 'miss', this.shortBall() ? 'Le faltó fuerza' : 'Nadie llegó a esa');
+      hud.toast('¡Muy fuerte!', 'miss', 'No la pudo dominar', seconds);
+    } else hud.toast(this.shortBall() ? '¡Corta!' : '¡Muy larga!', 'miss', this.shortBall() ? 'Le faltó fuerza' : 'Nadie llegó a esa', seconds);
     audio.gasp();
-    await stage.waitOrTap(1.6, 0.6);
+    r.rewound = await stage.offer('Esta jugada no cuenta');
+    hud.hushAll();
   }
 
   private shortBall(): boolean {
