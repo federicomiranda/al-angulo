@@ -234,9 +234,11 @@ export class Pitch {
 
   /** Moves the clumps around a point and hides the ones that sit on a line. */
   focus(x: number, z: number): void {
+    const { value: at } = this.uniforms.uCenter;
+    if (at.x === x && at.y === z) return;
     this.tufts.position.set(x, 0, z);
-    this.uniforms.uCenter.value.x = x;
-    this.uniforms.uCenter.value.y = z;
+    at.x = x;
+    at.y = z;
     for (let i = 0; i < this.painted.count; i++) {
       this.painted.setX(i, onLine(x + this.local[i * 2]!, z + this.local[i * 2 + 1]!) ? 1 : 0);
     }
@@ -253,17 +255,5 @@ export class Pitch {
 
   update(dt: number): void {
     this.uniforms.uTime.value += dt;
-  }
-
-  dispose(): void {
-    this.group.removeFromParent();
-    this.uniforms.uGround.value?.dispose();
-    this.group.traverse((o) => {
-      if (o instanceof Mesh) {
-        o.geometry.dispose();
-        (o.material as MeshStandardMaterial).dispose();
-      }
-    });
-    this.tufts.dispose();
   }
 }

@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { clamp, damp, smooth, type V3 } from '../core/math';
+import { clamp, copy3, damp, smooth, type V3 } from '../core/math';
 
 export interface Frame {
   pos: Vector3;
@@ -42,6 +42,11 @@ export class Director {
 
   shake(power: number): void {
     this.shakePower = Math.max(this.shakePower, power);
+  }
+
+  /** The camera has finished its glide and nothing shakes it. */
+  get still(): boolean {
+    return this.t >= 1 && this.shakePower <= 0.002;
   }
 
   /** Uses real time, so camera moves stay lively during slow motion. */
@@ -124,11 +129,16 @@ export function followShot(view: ViewInfo, ball: () => V3, start: V3): CameraSho
   const look = new Vector3();
   let ready = false;
   let arrived = false;
+  const b = { x: 0, y: 0, z: 0 };
   return (out, dt) => {
-    let b = ball();
+    copy3(b, ball());
     // Once it got there, rebounds and strays are not worth losing the goal for.
     arrived ||= b.z < 1.5;
-    if (arrived) b = { x: clamp(b.x, -LOOSE, LOOSE), y: b.z < 0 ? Math.min(b.y, 2.8) : b.y, z: clamp(b.z, -1.5, 5) };
+    if (arrived) {
+      b.x = clamp(b.x, -LOOSE, LOOSE);
+      if (b.z < 0) b.y = Math.min(b.y, 2.8);
+      b.z = clamp(b.z, -1.5, 5);
+    }
     const travelled = clamp(1 - b.z / Math.max(1, start.z));
     const zBack = 5.4 - travelled * 0.6;
     // Up and to the right first: the kicker stands on the left, and walls are tall.
@@ -176,19 +186,26 @@ export function cornerShot(view: ViewInfo, x: number, y: number, ball: () => V3)
   };
 }
 
-/** Right behind the middle of the goal, at eye height, looking straight at the penalty spot. */
+/** Metres from the goal line to the camera of an upright screen. */
+const KEEPER_BACK = 8;
+
+/**
+ * Right behind the middle of the goal, looking straight at the penalty spot. It
+ * sits just high enough for the ball to show over the head of the keeper, and
+ * low enough for the kicker to fit whole under the crossbar.
+ */
 export function keeperShot(view: ViewInfo): CameraShot {
   return (out) => {
-    // Lying down, the margins leave the scoreboard and the inset clear of the corners.
+    // Upright, the goal takes nine tenths of the width. Lying down, the margins
+    // leave the scoreboard clear of the corners.
     const half = view.portrait ? 4.15 : 4.6;
-    const fov = view.portrait ? 52 : 42;
-    const dist = clamp(half / (Math.tan((fov * Math.PI) / 360) * view.aspect), 6.2, 24);
-    out.pos.set(0, view.portrait ? 2.6 : 2.5, -dist);
-    out.fov = fitFov(half, dist, view.aspect, 34, 66);
-    // Upright, the goal is a thin band: lower it to where the thumbs are. Lying
+    const dist = view.portrait ? KEEPER_BACK : clamp(half / (Math.tan((42 * Math.PI) / 360) * view.aspect), 6.2, 9);
+    out.pos.set(0, view.portrait ? 2.74 : 2.7, -dist);
+    out.fov = fitFov(half, dist, view.aspect, 34, 98);
+    // Upright, the goal is a band: lower it to where the thumbs are. Lying
     // down, the crossbar sits right under the scoreboard.
     const tan = Math.tan((out.fov * Math.PI) / 360) * dist;
-    out.look.set(0, view.portrait ? 1.12 + tan * 0.2 : out.pos.y - tan * 0.45, 0);
+    out.look.set(0, view.portrait ? 1.12 + tan * 0.2 : out.pos.y - tan * 0.42, 0);
   };
 }
 
@@ -234,6 +251,38 @@ export function passShot(view: ViewInfo, o: PassView, lean: () => number = () =>
   let zoom = 0;
   let far = 0;
   let ready = false;
+  // This runs on every frame: its lists are always the same ones.
+  let n = 0;
+  const ahead: number[] = [];
+  const side: number[] = [];
+  const turns: number[] = [];
+  const want = { pan: 0, tan: 0 };
+  /** The turn and the lens that fit everyone from `back` metres behind the ball. */
+  const fit = (back: number, h: number): void => {
+    let min = 0;
+    let max = 0;
+    let deep = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const u = (turns[i] = Math.atan2(side[i]!, Math.max(2, ahead[i]! + back)));
+      min = Math.min(min, u);
+      max = Math.max(max, u);
+      deep = Math.max(deep, ahead[i]!);
+    }
+    want.pan = 0;
+    want.tan = Infinity;
+    for (let i = 0; i <= 16; i++) {
+      const a = min + ((max - min) * i) / 16;
+      let tan = Math.abs(Math.tan(a)) / 0.6;
+      for (let j = 0; j < n; j++) tan = Math.max(tan, Math.abs(Math.tan(turns[j]! - a)) / 0.82);
+      tan /= view.aspect;
+      if (tan < want.tan) {
+        want.pan = a;
+        want.tan = tan;
+      }
+    }
+    const drop = Math.atan2(h - 0.1, back) - Math.atan2(h - 2.1, deep + back);
+    want.tan = Math.max(want.tan, Math.tan(drop / 2) / 0.56);
+  };
   return (out, dt) => {
     const b = o.ball();
     const t = o.focus();
@@ -245,30 +294,22 @@ export function passShot(view: ViewInfo, o: PassView, lean: () => number = () =>
     const dz = (f.z - c.z) / d;
     const near = o.back ?? (view.portrait ? 8.4 : 7);
     const h = o.height * (view.portrait ? 1.12 : 0.92);
-    const [lo, hi] = view.portrait ? [0.47, 0.73] : [0.34, 0.6];
+    const lo = view.portrait ? 0.47 : 0.34;
+    const hi = view.portrait ? 0.73 : 0.6;
 
     // Ahead and to the side of the camera, for everyone who has to be in view.
-    const spots = o.keep().map((p) => ({ ahead: (p.x - c.x) * dx + (p.z - c.z) * dz, side: (p.z - c.z) * dx - (p.x - c.x) * dz }));
-    const fit = (back: number): { pan: number; tan: number } => {
-      const turns = spots.map((s) => Math.atan2(s.side, Math.max(2, s.ahead + back)));
-      const min = Math.min(0, ...turns);
-      const max = Math.max(0, ...turns);
-      let best = { pan: 0, tan: Infinity };
-      for (let i = 0; i <= 16; i++) {
-        const a = min + ((max - min) * i) / 16;
-        const tan = Math.max(Math.abs(Math.tan(a)) / 0.6, ...turns.map((u) => Math.abs(Math.tan(u - a)) / 0.82)) / view.aspect;
-        if (tan < best.tan) best = { pan: a, tan };
-      }
-      const deep = Math.max(...spots.map((s) => s.ahead)) + back;
-      const drop = Math.atan2(h - 0.1, back) - Math.atan2(h - 2.1, deep);
-      return { pan: best.pan, tan: Math.max(best.tan, Math.tan(drop / 2) / 0.56) };
-    };
+    n = 0;
+    for (const p of o.keep()) {
+      ahead[n] = (p.x - c.x) * dx + (p.z - c.z) * dz;
+      side[n++] = (p.z - c.z) * dx - (p.x - c.x) * dz;
+    }
+
     let back = near;
-    let want = fit(back);
+    fit(back, h);
     // Upright screens are narrow: past the widest lens, the camera steps back.
     while (want.tan > hi && !o.back && back < near * 1.75) {
       back += 0.7;
-      want = fit(back);
+      fit(back, h);
     }
     pan = ease(pan, want.pan, 4);
     zoom = ease(zoom, clamp(want.tan, lo, hi), 4);

@@ -1,10 +1,11 @@
-import { Bone, BufferAttribute, BufferGeometry, Color, Group, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3, type Texture } from 'three';
+import { Bone, BufferAttribute, BufferGeometry, Color, Group, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3 } from 'three';
 import { clamp, damp, pick, range, type V3 } from '../core/math';
 import type { Kit } from '../game/data/teams';
 import type { Capsule } from '../physics/ball';
 import { ATLAS, kitTexture, type Region } from '../world/kits';
 import { FACE_Z, headQuads, type BeardStyle, type HairStyle } from './head';
-import { CLIPS, JOINTS, REST, type Clip, type ClipName, type Joint, type Pose } from './pose';
+import { CLIPS, JOINTS, POSE_SIZE, Track, type Clip, type ClipName, type Joint } from './pose';
+import { Shelf } from '../core/shelf';
 import { blend, block, boxQuads, shade, type Quad } from '../core/voxel';
 
 export type { BeardStyle, HairStyle } from './head';
@@ -28,24 +29,30 @@ const HAIRS = ['#2a1d18', '#46301f', '#6d472a', '#17171c', '#c08f45', '#96502c']
 const STYLES: HairStyle[] = ['corto', 'corto', 'jopo', 'jopo', 'raya', 'rulos', 'largo', 'cresta', 'rodete', 'rapado', 'rapado', 'pelado'];
 const BEARDS: BeardStyle[] = ['barba', 'sombra', 'sombra', 'chiva', 'bigote'];
 
+type Person = Pick<Look, 'skin' | 'hair' | 'style' | 'beard' | 'headband' | 'boots'>;
+/** Everybody seen since the game was opened: the number 7 of a team is always the same person. */
+const squad = new Map<string, Person>();
+
 export function randomLook(kit: Kit, number: number, over: Partial<Look> = {}): Look {
-  const style = over.gloves && Math.random() < 0.22 ? 'gorra' : pick(STYLES);
+  const key = `${number}|${over.gloves ? 'arco' : ''}|${JSON.stringify(kit)}`;
+  let person = squad.get(key);
+  if (!person) squad.set(key, (person = randomPerson(kit, !!over.gloves)));
+  return { kit, number, ...person, gloves: null, hero: false, ...over };
+}
+
+function randomPerson(kit: Kit, keeper: boolean): Person {
+  const style = keeper && Math.random() < 0.22 ? 'gorra' : pick(STYLES);
   const band = style === 'largo' || style === 'rulos';
   const skin = pick(SKINS);
   // Fair hair only on fair skin: keeps every face believable.
   const dark = SKINS.indexOf(skin) >= 3;
   return {
-    kit,
-    number,
     skin,
     hair: dark ? pick([HAIRS[0]!, HAIRS[3]!]) : pick(HAIRS),
     style,
     beard: Math.random() < 0.36 ? pick(BEARDS) : null,
     headband: band && Math.random() < 0.45 ? kit.trim : null,
     boots: pick(['#e5534b', '#f2c230', '#3f9fdc', '#1d1e24', '#f3f3ef', '#7cc75a']),
-    gloves: null,
-    hero: false,
-    ...over,
   };
 }
 
@@ -239,6 +246,33 @@ function buildGeometry(bones: Record<BoneName, Bone>, look: Look): BufferGeometr
   return b.build();
 }
 
+/** Bodies and shirts outlive their players: the next one who looks the same puts them on at once. */
+const bodies = new Shelf<BufferGeometry>(36, (g) => g.dispose());
+const cloths = new Shelf<MeshStandardMaterial>(36, (m) => {
+  m.map?.dispose();
+  m.dispose();
+});
+
+const cloth = (look: Look): MeshStandardMaterial =>
+  new MeshStandardMaterial({
+    map: kitTexture(look.kit, look.number, look.hero),
+    vertexColors: true,
+    roughness: 0.85,
+    metalness: 0,
+    envMapIntensity: 0.6,
+  });
+
+const tracks = new Map<Clip, Track>();
+const trackOf = (clip: Clip): Track => {
+  let t = tracks.get(clip);
+  if (!t) tracks.set(clip, (t = new Track(clip)));
+  return t;
+};
+/** The pose being applied right now. One is enough: toys move one at a time. */
+const now = new Float32Array(POSE_SIZE);
+const SIDES = ['L', 'R'] as const;
+const MOODS = ['smile', 'open', 'sad'] as const;
+
 interface HitDef {
   from: BoneName;
   to: BoneName;
@@ -278,15 +312,17 @@ export class Toy {
   /** Where the pupils point: -1..1, x positive is the character's own left. */
   readonly gaze = { x: 0, y: 0 };
   brow = 0;
-  /** Extra hip and spine twist layered over any clip (used for tells). */
-  readonly twist = { hips: 0, spine: 0, lean: 0 };
+  /** Extra turn of hips, spine and head layered over any clip (used for tells). */
+  readonly twist = { hips: 0, spine: 0, lean: 0, head: 0 };
   timeScale = 1;
 
   private readonly bones: Record<BoneName, Bone>;
   private readonly hits: HitDef[];
-  private readonly texture: Texture;
+  private readonly bodyKey: string;
+  private readonly clothKey: string;
   private readonly material: MeshStandardMaterial;
   private clip: Clip = CLIPS.idle;
+  private track = trackOf(CLIPS.idle);
   private clipName: ClipName = 'idle';
   private clipTime = Math.random() * 2;
   private stiffness = 16;
@@ -299,16 +335,14 @@ export class Toy {
   constructor(look: Look, owner = 0) {
     this.look = look;
     this.bones = makeBones();
-    const geo = buildGeometry(this.bones, look);
-    this.texture = kitTexture(look.kit, look.number, look.hero);
-    this.material = new MeshStandardMaterial({
-      map: this.texture,
-      vertexColors: true,
-      roughness: 0.85,
-      metalness: 0,
-      envMapIntensity: 0.6,
-    });
-    this.mesh = new SkinnedMesh(geo, this.material);
+    const { number, ...shape } = look;
+    this.bodyKey = JSON.stringify(shape);
+    this.clothKey = `${number}|${look.hero}|${JSON.stringify(look.kit)}`;
+    this.material = cloths.take(this.clothKey, () => cloth(look));
+    this.mesh = new SkinnedMesh(
+      bodies.take(this.bodyKey, () => buildGeometry(this.bones, look)),
+      this.material,
+    );
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
@@ -333,7 +367,7 @@ export class Toy {
         owner,
       });
     }
-    this.applyPose(this.clip.sample(this.clipTime), 1);
+    this.applyPose(1);
   }
 
   get playing(): ClipName {
@@ -354,15 +388,20 @@ export class Toy {
       this.group.add(this.veil);
     }
     if (this.veil) this.veil.visible = !solid;
-    const { material } = this;
-    if (material.transparent === solid) {
-      material.transparent = !solid;
-      material.needsUpdate = true;
-      this.mesh.renderOrder = solid ? 0 : 2;
+    // The shirt may be somebody else's too, so the see-through one is a copy.
+    if (solid) this.mesh.material = this.material;
+    else {
+      if (!this.sheer) {
+        this.sheer = this.material.clone();
+        this.sheer.transparent = true;
+      }
+      this.sheer.opacity = opacity;
+      this.mesh.material = this.sheer;
     }
-    material.opacity = opacity;
+    this.mesh.renderOrder = solid ? 0 : 2;
   }
   private veil: SkinnedMesh<BufferGeometry, MeshBasicMaterial> | null = null;
+  private sheer: MeshStandardMaterial | null = null;
 
   /** Position inside the current clip, 0..1. */
   get phase(): number {
@@ -372,6 +411,7 @@ export class Toy {
   play(name: ClipName, opts: { at?: number; stiffness?: number; then?: () => void } = {}): this {
     if (this.clipName === name && CLIPS[name].loop && !opts.then) return this;
     this.clip = CLIPS[name];
+    this.track = trackOf(this.clip);
     this.clipName = name;
     this.clipTime = opts.at ?? 0;
     this.stiffness = opts.stiffness ?? 16;
@@ -388,7 +428,7 @@ export class Toy {
 
   /** Jumps straight to the current clip, with no blending. */
   snap(): this {
-    this.applyPose(this.clip.sample(this.clipTime), 1);
+    this.applyPose(1);
     this.freshCapsules = true;
     return this;
   }
@@ -411,50 +451,53 @@ export class Toy {
       this.onDone = null;
       done?.();
     }
-    this.applyPose(this.clip.sample(this.clipTime), 1 - Math.exp(-this.stiffness * step));
+    this.applyPose(1 - Math.exp(-this.stiffness * step));
     this.updateFace(dt);
   }
 
-  private applyPose(pose: Pose, k: number): void {
+  /** Moves the bones towards the clip, a share `k` of the way. */
+  private applyPose(k: number): void {
     const { bones, twist } = this;
-    for (const j of JOINTS) {
-      const e = pose[j] ?? REST[j];
+    this.track.read(this.clipTime, now);
+    for (let i = 0; i < JOINTS.length; i++) {
+      const j = JOINTS[i]!;
       const r = bones[j].rotation;
-      let x = e?.[0] ?? 0;
-      let y = e?.[1] ?? 0;
-      const z = e?.[2] ?? 0;
+      let x = now[i * 3]!;
+      let y = now[i * 3 + 1]!;
+      const z = now[i * 3 + 2]!;
       if (j === 'hips') y += twist.hips;
-      if (j === 'spine') {
+      else if (j === 'spine') {
         y += twist.spine - twist.hips * 0.5;
         x += twist.lean;
-      }
-      r.x += (x - r.x) * k;
-      r.y += (y - r.y) * k;
-      r.z += (z - r.z) * k;
+      } else if (j === 'head') y += twist.head;
+      // One change event per joint, not three.
+      r.set(r.x + (x - r.x) * k, r.y + (y - r.y) * k, r.z + (z - r.z) * k);
     }
-    this.stretch += ((pose.reach ?? 0) - this.stretch) * k;
+    const up = now[POSE_SIZE - 3]!;
+    const fwd = now[POSE_SIZE - 2]!;
+    this.stretch += (now[POSE_SIZE - 1]! - this.stretch) * k;
     const long = 1 + this.stretch;
-    for (const s of ['L', 'R'] as const) {
+    for (const s of SIDES) {
       bones[`upper${s}`].scale.y = bones[`lower${s}`].scale.y = long;
       bones[`fore${s}`].position.y = bones[`hand${s}`].position.y = -ARM * long;
     }
     const hips = bones.hips.position;
     // Planted clips stand on whichever sole is lower, so nobody floats or sinks.
     const stand = this.clip.plant ? this.standing() : 0.8;
-    hips.y += (stand + (pose.up ?? 0) - hips.y) * (this.clip.plant ? Math.min(1, k * 1.6) : k);
-    hips.z += ((pose.fwd ?? 0) - hips.z) * k;
+    hips.y += (stand + up - hips.y) * (this.clip.plant ? Math.min(1, k * 1.6) : k);
+    hips.z += (fwd - hips.z) * k;
   }
 
   /** Height of the hips that leaves the lowest sole on the grass. */
   private standing(): number {
     let low = 0;
     const hips = qA.setFromEuler(this.bones.hips.rotation);
-    for (const s of ['L', 'R'] as const) {
+    for (const s of SIDES) {
       const leg = this.bones[`leg${s}`];
       const shin = this.bones[`shin${s}`];
       const foot = this.bones[`foot${s}`];
-      for (const z of [SOLE.heel, SOLE.toe]) {
-        tmpA.set(0, SOLE.y, z).applyQuaternion(qB.setFromEuler(foot.rotation));
+      for (let end = 0; end < 2; end++) {
+        tmpA.set(0, SOLE.y, end ? SOLE.toe : SOLE.heel).applyQuaternion(qB.setFromEuler(foot.rotation));
         tmpA.y -= SHIN;
         tmpA.applyQuaternion(qB.setFromEuler(shin.rotation));
         tmpA.y -= THIGH;
@@ -479,7 +522,7 @@ export class Toy {
     bones.browL.rotation.z = damp(bones.browL.rotation.z, tilt, 14, dt);
     bones.browR.rotation.z = -bones.browL.rotation.z;
     bones.browL.position.y = bones.browR.position.y = damp(bones.browL.position.y, HC + BROW_Y + lift, 14, dt);
-    for (const m of ['smile', 'open', 'sad'] as const) {
+    for (const m of MOODS) {
       const target = this.mood === m ? 1 : 0.001;
       bones[m].scale.setScalar(Math.max(0.001, damp(bones[m].scale.x, target, 20, dt)));
     }
@@ -488,10 +531,11 @@ export class Toy {
   /** Refreshes hit volumes from the animated bones. Call after `update`. */
   updateCapsules(dt: number): void {
     this.group.updateMatrixWorld(true);
-    this.hits.forEach((h, i) => {
+    for (let i = 0; i < this.hits.length; i++) {
+      const h = this.hits[i]!;
       const c = this.capsules[i]!;
-      tmpA.set(...h.a).applyMatrix4(this.bones[h.from].matrixWorld);
-      tmpB.set(...h.b).applyMatrix4(this.bones[h.to].matrixWorld);
+      tmpA.fromArray(h.a).applyMatrix4(this.bones[h.from].matrixWorld);
+      tmpB.fromArray(h.b).applyMatrix4(this.bones[h.to].matrixWorld);
       if (this.freshCapsules || dt <= 0) setV(c.v, 0, 0, 0);
       else {
         // Velocity of the tip end, softened so one odd frame cannot launch the ball.
@@ -505,17 +549,17 @@ export class Toy {
       }
       setV(c.a, tmpA.x, tmpA.y, tmpA.z);
       setV(c.b, tmpB.x, tmpB.y, tmpB.z);
-    });
+    }
     this.freshCapsules = false;
   }
 
   dispose(): void {
     this.group.removeFromParent();
-    this.mesh.geometry.dispose();
     this.mesh.skeleton.dispose();
-    this.material.dispose();
     this.veil?.material.dispose();
-    this.texture.dispose();
+    this.sheer?.dispose();
+    bodies.giveBack(this.bodyKey);
+    cloths.giveBack(this.clothKey);
   }
 }
 

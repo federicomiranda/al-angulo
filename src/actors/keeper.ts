@@ -1,5 +1,6 @@
 import { clamp, lerp, smoothstep, type V3 } from '../core/math';
 import { BALL_R } from '../physics/constants';
+import type { ClipName } from './pose';
 import { HIP_TO_HAND, HIP_Y, type Toy } from './toy';
 
 type State = 'ready' | 'dive' | 'landed' | 'hold';
@@ -39,7 +40,11 @@ export class KeeperBody {
   private fall = 0;
   private slide = 0;
 
-  constructor(readonly toy: Toy) {}
+  constructor(
+    readonly toy: Toy,
+    /** How the keeper stands while waiting. */
+    private readonly stance: ClipName = 'keeperReady',
+  ) {}
 
   reset(x: number, z = 0.35): void {
     this.state = 'ready';
@@ -53,7 +58,7 @@ export class KeeperBody {
     this.toy.place(x, z, 0);
     this.toy.mood = 'smile';
     this.toy.brow = 0.5;
-    this.toy.play('keeperReady', { at: Math.random() }).snap();
+    this.toy.play(this.stance, { at: Math.random() }).snap();
   }
 
   /** Takes over a keeper that is already on the pitch and walks it home: nobody jumps from place to place. */
@@ -69,7 +74,7 @@ export class KeeperBody {
     this.reach = 0;
     this.t = 0;
     this.toy.mood = 'smile';
-    if (this.toy.playing !== 'keeperReady') this.toy.play('keeperReady');
+    if (this.toy.playing !== this.stance) this.toy.play(this.stance);
   }
 
   get diving(): boolean {

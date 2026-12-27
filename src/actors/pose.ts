@@ -1,4 +1,4 @@
-import { lerp, smooth, TAU } from '../core/math';
+import { clamp, lerp, smooth, TAU } from '../core/math';
 import type { KickStyle } from '../input/kick';
 
 export const JOINTS = [
@@ -43,6 +43,54 @@ export interface Clip {
   /** Keeps the lowest sole on the grass; `up` lifts the body from there. */
   plant?: boolean;
   sample: (t: number) => Pose;
+}
+
+/** Numbers of a pose in a table: three per joint, and then `up`, `fwd` and `reach`. */
+export const POSE_SIZE = JOINTS.length * 3 + 3;
+/** Samples per second. Far more than anybody can see. */
+const RATE = 120;
+
+/**
+ * A clip as a table of numbers. Each sample is worked out the first time it is
+ * needed and kept, so a game that has warmed up moves everybody without
+ * building a single object.
+ */
+export class Track {
+  private readonly rows: number;
+  private readonly data: Float32Array;
+  private readonly ready: Uint8Array;
+
+  constructor(private readonly clip: Clip) {
+    // Some loops only close at the second turn.
+    this.rows = Math.ceil(clip.dur * (clip.loop ? 2 : 1) * RATE) + 1;
+    this.data = new Float32Array(this.rows * POSE_SIZE);
+    this.ready = new Uint8Array(this.rows);
+  }
+
+  private row(i: number): number {
+    const at = i * POSE_SIZE;
+    if (this.ready[i]) return at;
+    this.ready[i] = 1;
+    const pose = this.clip.sample(Math.min(i / RATE, this.clip.dur * (this.clip.loop ? 2 : 1)));
+    const { data } = this;
+    JOINTS.forEach((j, k) => {
+      const e = pose[j] ?? REST[j];
+      if (e) data.set(e, at + k * 3);
+    });
+    data[at + POSE_SIZE - 3] = pose.up ?? 0;
+    data[at + POSE_SIZE - 2] = pose.fwd ?? 0;
+    data[at + POSE_SIZE - 1] = pose.reach ?? 0;
+    return at;
+  }
+
+  read(t: number, out: Float32Array): void {
+    const f = clamp(t * RATE, 0, this.rows - 1);
+    const i = Math.min(this.rows - 2, Math.floor(f));
+    const a = this.row(i);
+    const b = this.row(i + 1);
+    const { data } = this;
+    for (let n = 0; n < POSE_SIZE; n++) out[n] = data[a + n]! + (data[b + n]! - data[a + n]!) * (f - i);
+  }
 }
 
 export function mixPose(a: Pose, b: Pose, k: number): Pose {
@@ -478,6 +526,25 @@ export const CLIPS = {
         ...stand('L', 0.66 - j * 0.1, 1.02 - j * 0.16, 0.25, 0.18),
         ...stand('R', 0.66 - j * 0.1, 1.02 - j * 0.16, 0.25, 0.18),
         ...keeperArms(a),
+      };
+    },
+    true,
+  ),
+
+  /** Waiting for a penalty with the camera behind: back flat and head down, under the line to the ball. */
+  keeperLow: loop(
+    0.9,
+    (a) => {
+      const j = 0.5 - 0.5 * c(a * 2);
+      return {
+        spine: [1.12 + j * 0.03, 0, s(a) * 0.04],
+        head: [-0.92, 0, -s(a) * 0.04],
+        ...stand('L', 0.95 + j * 0.05, 1.5 + j * 0.08, 0.45, 0.4),
+        ...stand('R', 0.95 + j * 0.05, 1.5 + j * 0.08, 0.45, 0.4),
+        armL: [-1 + s(a) * 0.05, 0, 0.62 + s(a) * 0.05],
+        armR: [-1 + s(a) * 0.05, 0, -0.62 - s(a) * 0.05],
+        foreL: [-0.7, 0, -0.1],
+        foreR: [-0.7, 0, 0.1],
       };
     },
     true,

@@ -5,6 +5,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  DoubleSide,
   Group,
   InstancedBufferAttribute,
   InstancedMesh,
@@ -18,13 +19,23 @@ import {
   SpriteMaterial,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { damp, makeRng, pick, range } from '../core/math';
+import { damp, makeRng, pick, range, shuffle } from '../core/math';
+import { block, quadsGeometry } from '../core/voxel';
 import { Batch } from './batch';
 import { Papelitos } from './papelitos';
 import { PITCH_HALF_W, PITCH_LEN } from './pitch';
 import { ADS, TRAPOS, adsTexture, softDot, traposTexture } from './textures';
 import type { StadiumSpec, Theme } from './themes';
 
+interface StandSpec {
+  cx: number;
+  cz: number;
+  len: number;
+  yaw: number;
+  rows: number;
+  trapos?: number[];
+  cover?: number;
+}
 interface Seat {
   x: number;
   y: number;
@@ -43,16 +54,23 @@ const FAN_SKINS = ['#c9ab97', '#b8937b', '#9c7a65', '#725747'];
 const HAZE = new Color('#63727d');
 const DUSK = new Color('#36425f');
 const hush = (hex: string, k: number, dim = 1, haze = HAZE): Color => new Color(hex).lerp(haze, k).multiplyScalar(dim);
+/** Made the first time it is asked for, and then shared by every ground. */
+const once = <T>(make: () => T): (() => T) => {
+  let made: T | undefined;
+  return () => (made ??= make());
+};
+const paint = once(() => new MeshLambertMaterial({ vertexColors: true }));
+const adsPaint = once(() => new MeshLambertMaterial({ map: adsTexture() }));
+const traposPaint = once(() => new MeshLambertMaterial({ map: traposTexture(), side: DoubleSide }));
+/** The halo of a floodlight at night. */
+export const glow = once(() => new SpriteMaterial({ map: softDot('rgba(255,255,255,.55)'), color: '#cfdcff', blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.75 }));
 const hushed = (hex: string, k: number, dim = 1): string => `#${hush(hex, k, dim).getHexString()}`;
 
-/** A torso and a head: two blocks. */
+/** A torso and a head: two blocks, without the back and the bottom that nobody on the pitch can see. */
 function fanGeometry(): BufferGeometry {
-  const body = new BoxGeometry(0.46, 0.5, 0.3);
-  body.translate(0, 0.25, 0);
-  const head = new BoxGeometry(0.32, 0.3, 0.3);
-  head.translate(0, 0.65, 0);
-  const parts = [body, head].map((g, i) => {
-    g.deleteAttribute('uv');
+  const parts = [block(0, 0.25, 0, 0.46, 0.5, 0.3, '#fff'), block(0, 0.65, 0, 0.32, 0.3, 0.3, '#fff')].map((quads, i) => {
+    const g = quadsGeometry(quads.filter((q) => q.n[1] >= 0 && q.n[2] >= 0));
+    g.deleteAttribute('color');
     g.setAttribute('aHead', new BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(i), 1));
     return g;
   });
@@ -61,57 +79,61 @@ function fanGeometry(): BufferGeometry {
   return g;
 }
 
-/** Instanced fans that bob all the time and go wild after a goal. */
+/** What moves the fans. Every stand of every ground dances to it. */
+const beat = { uTime: { value: 0 }, uJump: { value: 0 } };
+
+const fanMaterial = once(() => {
+  const mat = new MeshLambertMaterial();
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, beat);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute float aHead; attribute float aPhase; attribute vec3 aSkin;
+        uniform float uTime; uniform float uJump;`,
+      )
+      .replace(
+        '#include <color_vertex>',
+        `#include <color_vertex>
+        vColor.rgb = mix(vColor.rgb, aSkin, aHead);`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float beat = uTime * (5.2 + sin(aPhase * 3.0) * 1.3) + aPhase;
+        transformed.y += abs(sin(beat)) * (0.02 + uJump * 0.42);
+        transformed.x += sin(beat * 0.5) * (0.012 + uJump * 0.05) * position.y;`,
+      );
+  };
+  return mat;
+});
+
+/** The fans of one stand. One mesh each, so the stands out of the picture cost nothing. */
 class Crowd {
   readonly mesh: InstancedMesh<BufferGeometry, MeshLambertMaterial>;
-  excitement = 0;
-  private level = 0;
-  private readonly uniforms = { uTime: { value: 0 }, uJump: { value: 0 } };
+  private readonly seats: number;
 
   constructor(
     seats: Seat[],
-    colors: readonly string[],
     /** Fans under the roof behind the goal sit in the shade. */
     private readonly dim: number,
     private readonly haze: Color,
   ) {
     const rng = makeRng(99);
     const geo = fanGeometry();
-    const n = seats.length;
+    const n = (this.seats = seats.length);
     const phase = new Float32Array(n);
     const skin = new Float32Array(n * 3);
     const c = new Color();
     for (let i = 0; i < n; i++) {
       phase[i] = rng() * Math.PI * 2;
       c.copy(hush(pick(FAN_SKINS, rng), haze === DUSK ? 0.78 : 0.74, dim, haze));
-      skin.set([c.r, c.g, c.b], i * 3);
+      c.toArray(skin, i * 3);
     }
     geo.setAttribute('aPhase', new InstancedBufferAttribute(phase, 1));
     geo.setAttribute('aSkin', new InstancedBufferAttribute(skin, 3));
-    const mat = new MeshLambertMaterial();
-    mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.uniforms);
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-          attribute float aHead; attribute float aPhase; attribute vec3 aSkin;
-          uniform float uTime; uniform float uJump;`,
-        )
-        .replace(
-          '#include <color_vertex>',
-          `#include <color_vertex>
-          vColor.rgb = mix(vColor.rgb, aSkin, aHead);`,
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-          float beat = uTime * (5.2 + sin(aPhase * 3.0) * 1.3) + aPhase;
-          transformed.y += abs(sin(beat)) * (0.02 + uJump * 0.42);
-          transformed.x += sin(beat * 0.5) * (0.012 + uJump * 0.05) * position.y;`,
-        );
-    };
-    this.mesh = new InstancedMesh(geo, mat, n);
+    this.mesh = new InstancedMesh(geo, fanMaterial(), n);
     const o = new Object3D();
     seats.forEach((s, i) => {
       o.position.set(s.x, s.y, s.z);
@@ -120,24 +142,22 @@ class Crowd {
       o.updateMatrix();
       this.mesh.setMatrixAt(i, o.matrix);
     });
-    this.mesh.frustumCulled = false;
-    this.paint(colors);
+    this.mesh.computeBoundingSphere();
+    // Room for a jump.
+    this.mesh.boundingSphere!.radius += 1;
   }
 
   paint(colors: readonly string[]): void {
     const rng = makeRng(5);
     const c = new Color();
-    for (let i = 0; i < this.mesh.instanceMatrix.count; i++) {
-      c.copy(hush(pick(colors, rng), 0.86, this.dim, this.haze)).multiplyScalar(range(0.92, 1.05, rng));
-      this.mesh.setColorAt(i, c);
-    }
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    const inks = colors.map((h) => hush(h, 0.86, this.dim, this.haze));
+    for (let i = 0; i < this.seats; i++) this.mesh.setColorAt(i, c.copy(pick(inks, rng)).multiplyScalar(range(0.92, 1.05, rng)));
+    this.mesh.instanceColor!.needsUpdate = true;
   }
 
-  update(dt: number): void {
-    this.uniforms.uTime.value += dt;
-    this.level = damp(this.level, this.excitement, this.excitement > this.level ? 9 : 1.6, dt);
-    this.uniforms.uJump.value = this.level;
+  /** Share of the fans that is drawn. They sit in no order, so nobody sees a gap. */
+  thin(k: number): void {
+    this.mesh.count = Math.floor(this.seats * k);
   }
 }
 
@@ -191,55 +211,52 @@ export class Stadium {
   /** Everything behind the goal line: hidden when the camera sits there. */
   readonly behindGoal = new Group();
   readonly spec: StadiumSpec;
-  readonly crowd: Crowd;
+  private readonly crowds: { crowd: Crowd; behind: boolean }[] = [];
   private readonly clouds: Mesh;
   private readonly papers: Papelitos | null = null;
   private time = 0;
+  private party = 0;
+  private level = 0;
+  private painted = '';
 
-  constructor(spec: StadiumSpec, crowdDensity: number) {
+  /** `density` is the share of the seats that are taken. */
+  constructor(spec: StadiumSpec, density: number) {
     this.spec = spec;
     const { theme } = spec;
     this.group.add(sky(theme), this.behindGoal);
 
-    const lambert = new MeshLambertMaterial({ vertexColors: true });
     const front = new Batch();
     const behind = new Batch();
-    const seats: Seat[] = [];
-    const behindSeats: Seat[] = [];
     const [rowsBack, rowsSide, rowsFar] = spec.rows;
-
-    this.stand(behind, behindSeats, { cx: 0, cz: -9.6, len: 50, yaw: 0, rows: rowsBack, trapos: rowsBack > 6 ? [-14.5, 14.5] : [], cover: 7.4 });
-    this.stand(front, seats, { cx: -PITCH_HALF_W - 5.2, cz: 33, len: 66, yaw: Math.PI / 2, rows: rowsSide });
-    this.stand(front, seats, { cx: PITCH_HALF_W + 5.2, cz: 33, len: 66, yaw: -Math.PI / 2, rows: rowsSide });
-    this.stand(front, seats, { cx: 0, cz: PITCH_LEN + 7, len: 50, yaw: Math.PI, rows: rowsFar });
+    const rng = makeRng(3);
+    const haze = theme.night ? DUSK : HAZE;
+    const stand = (b: Batch, o: StandSpec): void => {
+      const seats = shuffle(this.stand(b, o), rng);
+      const crowd = new Crowd(seats.slice(0, Math.round(seats.length * density)), b === behind ? 0.8 : 1, haze);
+      this.crowds.push({ crowd, behind: b === behind });
+      (b === behind ? this.behindGoal : this.group).add(crowd.mesh);
+    };
+    stand(behind, { cx: 0, cz: -9.6, len: 50, yaw: 0, rows: rowsBack, trapos: rowsBack > 6 ? [-14.5, 14.5] : [], cover: 7.4 });
+    stand(front, { cx: -PITCH_HALF_W - 5.2, cz: 33, len: 66, yaw: Math.PI / 2, rows: rowsSide });
+    stand(front, { cx: PITCH_HALF_W + 5.2, cz: 33, len: 66, yaw: -Math.PI / 2, rows: rowsSide });
+    stand(front, { cx: 0, cz: PITCH_LEN + 7, len: 50, yaw: Math.PI, rows: rowsFar });
+    this.setFans(['#9fb4c0', '#8a97a5', '#c2c8c8']);
     this.farGoal(front);
     this.surroundings(front, spec);
-    this.behindGoal.add(this.shadowless(new Mesh(behind.build(), lambert)));
-    this.group.add(this.shadowless(new Mesh(front.build(), lambert)));
+    this.behindGoal.add(this.shadowless(new Mesh(behind.build(), paint())));
+    this.group.add(this.shadowless(new Mesh(front.build(), paint())));
 
     this.adBoards();
     this.banners(rowsBack);
     this.floodlights(theme);
 
-    const rng = makeRng(3);
-    const colors = ['#9fb4c0', '#8a97a5', '#c2c8c8'];
-    const keep = (list: Seat[]): Seat[] => list.filter(() => rng() < crowdDensity);
-    // One mesh per side of the pitch, so hiding the near stand hides its fans.
-    const haze = theme.night ? DUSK : HAZE;
-    this.crowd = new Crowd(keep(behindSeats), colors, 0.8, haze);
-    this.sideCrowd = new Crowd(keep(seats), colors, 1, haze);
-    this.behindGoal.add(this.crowd.mesh);
-    this.group.add(this.sideCrowd.mesh);
-
     this.clouds = this.makeClouds(theme);
     this.group.add(this.clouds);
     if (spec.papelitos) {
-      this.papers = new Papelitos(crowdDensity);
+      this.papers = new Papelitos(density);
       this.group.add(this.papers.mesh);
     }
   }
-
-  private readonly sideCrowd: Crowd;
 
   private shadowless(m: Mesh): Mesh {
     m.castShadow = false;
@@ -247,12 +264,10 @@ export class Stadium {
     return m;
   }
 
-  private stand(
-    b: Batch,
-    seats: Seat[],
-    o: { cx: number; cz: number; len: number; yaw: number; rows: number; trapos?: number[]; cover?: number },
-  ): void {
+  /** Builds a stand and returns its seats. */
+  private stand(b: Batch, o: StandSpec): Seat[] {
     const { spec } = this;
+    const seats: Seat[] = [];
     const cos = Math.cos(o.yaw);
     const sin = Math.sin(o.yaw);
     // Local frame: x along the stand, z away from the pitch is negative.
@@ -288,7 +303,7 @@ export class Stadium {
     }
     const top = base + o.rows * ROW_H;
     const depth = o.rows * ROW_D;
-    if (spec.barrio) return;
+    if (spec.barrio) return seats;
     // Plain side walls, a back wall and a thin roof that hangs from behind.
     for (const s of [-1, 1]) b.box(0.5, top + 0.4, depth + 0.4, spec.walls, at(s * (o.len / 2 + 0.4), (top + 0.4) / 2, -depth / 2), rot);
     const roofY = top + 2.7;
@@ -296,6 +311,7 @@ export class Stadium {
     // Lighter than its edge: it is only ever seen from below, in its own shade.
     b.box(o.len + 2, 0.28, depth + 1.4, hushed(spec.roof, 0, 2.1), at(0, roofY, -depth / 2 - 0.2), rot);
     b.box(o.len + 2, 0.5, 0.18, hushed(spec.roof, 0.1, 1.12), at(0, roofY - 0.05, 0.42), rot);
+    return seats;
   }
 
   private farGoal(b: Batch): void {
@@ -372,7 +388,6 @@ export class Stadium {
   }
 
   private adBoards(): void {
-    const mat = new MeshLambertMaterial({ map: adsTexture() });
     const make = (list: { x: number; z: number; yaw: number }[], offset: number, blank = -1): Mesh => {
       const parts = list.map((p, i) => {
         const g = new BoxGeometry(AD_W, 0.92, 0.2);
@@ -391,9 +406,7 @@ export class Stadium {
       });
       const merged = mergeGeometries(parts);
       if (!merged) throw new Error('No se pudieron armar los carteles');
-      const m = new Mesh(merged, mat);
-      m.castShadow = true;
-      return m;
+      return new Mesh(merged, adsPaint());
     };
     const back: { x: number; z: number; yaw: number }[] = [];
     for (let i = -3; i <= 3; i++) back.push({ x: i * 7.1, z: -6.4, yaw: 0 });
@@ -409,12 +422,11 @@ export class Stadium {
   }
 
   private banners(rowsBack: number): void {
-    const mat = new MeshLambertMaterial({ map: traposTexture(), side: 2 });
     const place = (i: number, x: number, y: number, z: number, yaw: number, w: number, parent: Group): void => {
       const g = new PlaneGeometry(w, w * 0.25);
       const uv = g.getAttribute('uv');
       for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / TRAPOS.length);
-      const m = new Mesh(g, mat);
+      const m = new Mesh(g, traposPaint());
       m.position.set(x, y, z);
       m.rotation.y = yaw;
       parent.add(m);
@@ -447,7 +459,7 @@ export class Stadium {
       b.box(5, 3, 0.6, this.spec.roof, [x, h + 1, z], [0, yaw, 0]);
       lamps.push([x + Math.sin(yaw) * 0.6, h + 1, z + Math.cos(yaw) * 0.6]);
     }
-    this.group.add(new Mesh(b.build(), new MeshLambertMaterial({ vertexColors: true })));
+    this.group.add(new Mesh(b.build(), paint()));
     const bulb = new Batch();
     for (const [x, y, z] of lamps) {
       const yaw = Math.atan2(-x, 25 - z);
@@ -457,9 +469,8 @@ export class Stadium {
     }
     this.group.add(new Mesh(bulb.build(), new MeshBasicMaterial({ color: theme.night ? '#ffffff' : '#d9ddd6' })));
     if (!theme.night) return;
-    const glow = new SpriteMaterial({ map: softDot('rgba(255,255,255,.55)'), color: '#cfdcff', blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.75 });
     for (const [x, y, z] of lamps) {
-      const s = new Sprite(glow);
+      const s = new Sprite(glow());
       s.position.set(x, y, z);
       s.scale.setScalar(17);
       this.group.add(s);
@@ -485,33 +496,29 @@ export class Stadium {
   }
 
   setFans(colors: readonly string[]): void {
-    this.crowd.paint(colors);
-    this.sideCrowd.paint([...colors, '#9fb4c0', '#8a97a5']);
+    const key = colors.join();
+    if (key === this.painted) return;
+    this.painted = key;
+    const mixed = [...colors, '#9fb4c0', '#8a97a5'];
+    for (const { crowd, behind } of this.crowds) crowd.paint(behind ? colors : mixed);
+  }
+
+  /** Share of the fans that is drawn. */
+  thin(k: number): void {
+    for (const { crowd } of this.crowds) crowd.thin(k);
   }
 
   /** 0 calm, 1 madness. */
   set excitement(v: number) {
-    this.crowd.excitement = v;
-    this.sideCrowd.excitement = v;
+    this.party = v;
   }
 
   update(dt: number): void {
     this.time += dt;
-    this.crowd.update(dt);
-    this.sideCrowd.update(dt);
+    this.level = damp(this.level, this.party, this.party > this.level ? 9 : 1.6, dt);
+    beat.uTime.value += dt;
+    beat.uJump.value = this.level;
     this.clouds.position.x = Math.sin(this.time * 0.012) * 14;
-    this.papers?.update(dt, this.crowd.excitement);
-  }
-
-  dispose(): void {
-    this.group.removeFromParent();
-    this.group.traverse((o) => {
-      if (o instanceof Mesh || o instanceof Sprite) {
-        if (o instanceof Mesh) o.geometry.dispose();
-        const m = o.material as MeshBasicMaterial;
-        m.map?.dispose();
-        m.dispose();
-      }
-    });
+    this.papers?.update(dt, this.party);
   }
 }

@@ -54,7 +54,8 @@ export class Goal {
     geo.setIndex(new BufferAttribute(this.cloth.indices, 1));
     this.net = new Mesh(
       geo,
-      new MeshBasicMaterial({ map: netTexture(), transparent: true, side: DoubleSide, depthWrite: false, opacity: 0.92 }),
+      // In two passes, Three would look its shader up again twice per frame, and nobody can tell.
+      new MeshBasicMaterial({ map: netTexture(), transparent: true, side: DoubleSide, forceSinglePass: true, depthWrite: false, opacity: 0.92 }),
     );
     this.net.frustumCulled = false;
     this.net.renderOrder = 2;

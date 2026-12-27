@@ -1343,6 +1343,19 @@ input:focus-visible {
   gap: 5px;
   background: #b8371b;
   box-shadow: 0 0 0 3px #f59a3c;
+  position: relative;
+  isolation: isolate;
+}
+/* The brighter flame is painted once and only fades: no repaints over the game. */
+.streak.fire::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: #d9581d;
+  box-shadow: 0 0 0 3px #ffd65c, 0 0 20px 4px rgba(255, 150, 50, 0.75);
+  opacity: 0;
   animation: burn 0.7s infinite alternate ease-in-out;
 }
 .streak.fire .icon {
@@ -1358,8 +1371,7 @@ input:focus-visible {
 }
 @keyframes burn {
   to {
-    background: #d9581d;
-    box-shadow: 0 0 0 3px #ffd65c, 0 0 20px 4px rgba(255, 150, 50, 0.75);
+    opacity: 1;
   }
 }
 /* Heat at the edges of the screen while it lasts */
@@ -2172,11 +2184,6 @@ input:focus-visible {
 .nudge.right {
   right: var(--safe-r);
 }
-.pip {
-  position: absolute;
-  border: 4px solid var(--paper);
-  border-radius: 8px;
-}
 /* Pressure: fills up as the defender gets closer */
 .pressure {
   position: absolute;
@@ -2387,12 +2394,26 @@ input:focus-visible {
 .fatal {
   position: fixed;
   inset: 0;
+  z-index: 20;
   display: grid;
   place-content: center;
-  gap: 10px;
+  justify-items: center;
+  gap: 12px;
   padding: 24px;
   background: var(--paper);
   text-align: center;
+  pointer-events: auto;
+}
+.fatal p {
+  max-width: 34ch;
+}
+.fatal .btn {
+  margin-top: 8px;
+}
+/* The video card took a break: the night before the lights come back */
+.fatal.dark {
+  background: var(--ink);
+  color: #fff;
 }
 
 /* The guide to the controls */
@@ -3250,7 +3271,7 @@ kbd {
   .toast.on,
   .ticker p,
   .result .stars .on,
-  .streak.fire,
+  .streak.fire::before,
   .medal.huge {
     animation: none;
   }

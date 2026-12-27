@@ -30,68 +30,89 @@ export function boxQuads(a: T3, b: T3, color: string): Quad[] {
 export const block = (cx: number, cy: number, cz: number, w: number, h: number, d: number, color: string): Quad[] =>
   boxQuads([cx - w / 2, cy - h / 2, cz - d / 2], [cx + w / 2, cy + h / 2, cz + d / 2], color);
 
+/** Cells per side of the grid, and where its zero is: from -10 to 21 on every axis. */
+const SIDE = 32;
+const ZERO = 10;
+
 /** Cells of colour on a grid. Whatever shares a grid can never poke through its neighbour. */
 export class Voxels {
-  private readonly cells = new Map<number, string>();
-  private lo: T3 = [99, 99, 99];
-  private hi: T3 = [-99, -99, -99];
+  /** Number of the colour of each cell; 0 is air. */
+  private readonly cells = new Uint8Array(SIDE ** 3);
+  private readonly colors: string[] = [''];
+  private readonly lo: T3 = [99, 99, 99];
+  private readonly hi: T3 = [-99, -99, -99];
 
-  private key(x: number, y: number, z: number): number {
-    return (x + 64) * 16384 + (y + 64) * 128 + (z + 64);
+  private at(x: number, y: number, z: number): number {
+    const [i, j, k] = [x + ZERO, y + ZERO, z + ZERO];
+    return i < 0 || j < 0 || k < 0 || i >= SIDE || j >= SIDE || k >= SIDE ? -1 : (i * SIDE + j) * SIDE + k;
   }
 
-  get(x: number, y: number, z: number): string | undefined {
-    return this.cells.get(this.key(x, y, z));
+  private ink(color: string): number {
+    const i = this.colors.indexOf(color);
+    return i > 0 ? i : this.colors.push(color) - 1;
+  }
+
+  private put(x: number, y: number, z: number, ink: number): void {
+    const i = this.at(x, y, z);
+    if (i < 0) throw new RangeError(`Celda fuera de la grilla: ${x}, ${y}, ${z}`);
+    this.cells[i] = ink;
+    const { lo, hi } = this;
+    if (x < lo[0]) lo[0] = x;
+    if (y < lo[1]) lo[1] = y;
+    if (z < lo[2]) lo[2] = z;
+    if (x > hi[0]) hi[0] = x;
+    if (y > hi[1]) hi[1] = y;
+    if (z > hi[2]) hi[2] = z;
   }
 
   set(x: number, y: number, z: number, color: string): void {
-    this.cells.set(this.key(x, y, z), color);
-    this.lo = [Math.min(this.lo[0], x), Math.min(this.lo[1], y), Math.min(this.lo[2], z)];
-    this.hi = [Math.max(this.hi[0], x), Math.max(this.hi[1], y), Math.max(this.hi[2], z)];
+    this.put(x, y, z, this.ink(color));
   }
 
   /** Fills a block of cells, both corners included. */
   fill(a: T3, b: T3, color: string): void {
-    for (let x = a[0]; x <= b[0]; x++) for (let y = a[1]; y <= b[1]; y++) for (let z = a[2]; z <= b[2]; z++) this.set(x, y, z, color);
+    const ink = this.ink(color);
+    for (let x = a[0]; x <= b[0]; x++) for (let y = a[1]; y <= b[1]; y++) for (let z = a[2]; z <= b[2]; z++) this.put(x, y, z, ink);
   }
 
   /** Only the faces that can be seen, joined into the largest rectangles of one colour. */
   quads(unit: number, origin: T3): Quad[] {
     const out: Quad[] = [];
-    const { lo, hi } = this;
+    const { lo, hi, cells } = this;
+    const c: T3 = [0, 0, 0];
     for (let axis = 0; axis < 3; axis++) {
       const u = (axis + 1) % 3;
       const v = (axis + 2) % 3;
       const nu = hi[u]! - lo[u]! + 1;
       const nv = hi[v]! - lo[v]! + 1;
+      const mask = new Uint8Array(nu * nv);
       for (const side of [1, -1])
         for (let s = lo[axis]!; s <= hi[axis]!; s++) {
-          const mask: (string | null)[] = [];
-          const c: T3 = [0, 0, 0];
           for (let j = 0; j < nv; j++)
             for (let i = 0; i < nu; i++) {
               c[axis] = s;
               c[u] = lo[u]! + i;
               c[v] = lo[v]! + j;
-              const here = this.get(...c);
+              const here = cells[this.at(c[0], c[1], c[2])]!;
               c[axis] = s + side;
-              mask.push(here && !this.get(...c) ? here : null);
+              const next = this.at(c[0], c[1], c[2]);
+              mask[j * nu + i] = here && (next < 0 || !cells[next]) ? here : 0;
             }
           for (let j = 0; j < nv; j++)
             for (let i = 0; i < nu; ) {
-              const color = mask[j * nu + i];
-              if (!color) {
+              const ink = mask[j * nu + i];
+              if (!ink) {
                 i++;
                 continue;
               }
               let w = 1;
-              while (i + w < nu && mask[j * nu + i + w] === color) w++;
+              while (i + w < nu && mask[j * nu + i + w] === ink) w++;
               let h = 1;
               grow: while (j + h < nv) {
-                for (let k = 0; k < w; k++) if (mask[(j + h) * nu + i + k] !== color) break grow;
+                for (let k = 0; k < w; k++) if (mask[(j + h) * nu + i + k] !== ink) break grow;
                 h++;
               }
-              for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) mask[(j + y) * nu + i + x] = null;
+              for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) mask[(j + y) * nu + i + x] = 0;
               const at = (du: number, dv: number): T3 => {
                 const p: T3 = [0, 0, 0];
                 p[axis] = origin[axis]! + (s + (side > 0 ? 1 : 0)) * unit;
@@ -103,7 +124,7 @@ export class Voxels {
               n[axis] = side;
               const p = [at(0, 0), at(w, 0), at(w, h), at(0, h)];
               if (side < 0) p.reverse();
-              out.push({ p, n, color });
+              out.push({ p, n, color: this.colors[ink]! });
               i += w;
             }
         }

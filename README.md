@@ -7,7 +7,7 @@ Penales, tiros libres y jugadas de selección en 3D, para el navegador. Se insta
 ```bash
 npm install
 npm run dev       # http://localhost:5188
-npm test          # física, patada, niveles, reglas, premios, desafío diario y progreso
+npm test          # física, patada, niveles, reglas, premios, progreso, calidad gráfica y service worker
 npm run build     # deja el juego listo en dist/
 npm run preview   # prueba dist/ en local
 ```
@@ -63,6 +63,7 @@ En el paso 1 solo se ve una flecha corta en el pasto, con la dirección. El reco
 | Carpeta | Qué hay |
 | --- | --- |
 | `src/physics` | Pelota (gravedad, aire, Magnus, rebotes), cálculo de trayectorias y red deformable |
+| `src/core` | Motor (`engine.ts`), perfil de gráficos (`profile.ts`), calidad automática (`adaptive.ts`) y arranque de WebGL (`gl.ts`) |
 | `src/input` | `kick.ts`: fuerza, puntería y punto de impacto. `pointer.ts`: dedo y mouse. `keys.ts`: teclado |
 | `src/core/voxel.ts` | Arma mallas de cubos: junta caras iguales y descarta las que no se ven |
 | `src/actors` | Muñecos de bloques, cabezas, poses y arquero |
@@ -77,7 +78,24 @@ En el paso 1 solo se ve una flecha corta en el pasto, con la dirección. El reco
 
 ## Actualizaciones
 
-La página se pide siempre primero a la red, así que un deploy nuevo aparece en la visita siguiente. Si el juego estaba abierto, `src/pwa.ts` lo detecta y recarga recién en el menú, nunca en medio de una jugada. `vercel.json` evita que `index.html` y `sw.js` queden guardados en caché.
+El service worker es `src/sw.js`. La página se pide siempre primero a la red, así que un deploy nuevo aparece en la visita siguiente. Si no hay conexión, o el servidor falla o tarda más de 4 segundos, responde la copia guardada. Cada build tiene su propia caché: la nueva toma el control enseguida y borra las viejas.
+
+Si el juego estaba abierto, `src/pwa.ts` detecta el deploy y recarga recién en el menú, nunca en medio de una jugada. `vercel.json` evita que `index.html` y `sw.js` queden guardados en caché.
+
+## Rendimiento
+
+`src/core/profile.ts` elige el perfil antes de crear nada:
+
+| | Celular y tablet | Computadora |
+| --- | --- | --- |
+| Resolución (píxeles por punto) | 1,5, y baja hasta 1 | 2, y baja hasta 1 |
+| Antialias | Solo en pantallas de baja densidad | Sí |
+| Sombras | 512 × 512 | 2048 × 2048 |
+| Hinchada y pasto | Cerca de la mitad y un tercio | Todo |
+
+En los dos, las sombras salen solo de los jugadores, la pelota y el arco. Si el juego baja de 50 cuadros por segundo, `src/core/adaptive.ts` lo nota en unos 45 cuadros y baja un escalón.
+
+Los estadios, los muñecos y las camisetas se guardan y se vuelven a usar. `src/game/props.ts` tiene uno de cada objeto que aparece en juego, para compilar los shaders durante la carga: si agregás un objeto con un material nuevo, sumalo ahí.
 
 ## Goles históricos
 

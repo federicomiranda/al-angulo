@@ -258,7 +258,7 @@ export class BallSim {
     const reach = BALL_R + POST_R;
     if (Math.abs(p.z) > reach) return;
     if (p.y < BAR_Y + reach) {
-      for (const side of [-1, 1]) {
+      for (let side = -1; side <= 1; side += 2) {
         const dx = p.x - side * POST_X;
         const cy = Math.min(p.y, BAR_Y);
         this.collideRod(dx, p.y - cy, p.z, reach, 'post');
@@ -312,7 +312,7 @@ export class BallSim {
         this.softPush(plane.n, depth, -1, dt);
         if (depth > deepest) {
           deepest = depth;
-          this.markNet(plane.n, depth);
+          this.markNet(plane.n, depth, 1);
         }
       }
       if (deepest > 0) this.touchNet(true);
@@ -332,7 +332,7 @@ export class BallSim {
     if (face && best < BALL_R && best > -0.9) {
       const depth = BALL_R - best;
       this.softPush(face.n, depth, 1, dt);
-      this.markNet({ x: -face.n.x, y: -face.n.y, z: -face.n.z }, depth);
+      this.markNet(face.n, depth, -1);
       this.touchNet(false);
     }
   }
@@ -354,11 +354,14 @@ export class BallSim {
     v.z = n.z * vn2 + (v.z - n.z * vn2) * drag;
   }
 
-  private markNet(n: V3, depth: number): void {
+  /** `side` is 1 from inside the goal and -1 from outside. */
+  private markNet(n: V3, depth: number, side: number): void {
     this.netPush.active = true;
     this.netPush.depth = depth;
     copy3(this.netPush.p, this.p);
-    copy3(this.netPush.n, n);
+    this.netPush.n.x = n.x * side;
+    this.netPush.n.y = n.y * side;
+    this.netPush.n.z = n.z * side;
   }
 
   private touchNet(inside: boolean): void {

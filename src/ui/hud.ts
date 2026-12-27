@@ -1,4 +1,3 @@
-import type { PipRect } from '../core/engine';
 import { RED_ZONE, describePower, describeStrike, type Strike } from '../input/kick';
 import type { BallSpot } from '../world/strikeBall';
 import { FEATS, type FeatId } from '../game/feats';
@@ -96,7 +95,6 @@ export class Hud {
   private readonly againBtn = h('button.btn.sol.again-go', { type: 'button' }, icon('retry'), h('span.again-text', this.againLabel, this.againNote));
   private readonly otherBtn = h('button.btn.paper.again-other', { type: 'button' });
   private readonly againBox = h('div.again', { hidden: true }, this.againBtn, this.otherBtn);
-  private readonly pipFrame = h('div.pip', { hidden: true });
   private readonly pressFill = h('i');
   private readonly pressWord = h('b');
   private readonly pressBox = h('div.pressure', { hidden: true, role: 'meter', 'aria-label': 'Presión' }, icon('alert'), h('div.pressure-in', h('div.pressure-text', h('span', 'Presión'), this.pressWord), h('div.pressure-bar', this.pressFill)));
@@ -124,7 +122,6 @@ export class Hud {
       this.windBox,
       this.pressBox,
       this.headWord,
-      this.pipFrame,
       this.meter,
       this.strikeBox,
       this.backBtn,
@@ -155,7 +152,6 @@ export class Hud {
     this.diveSpot(null);
     this.header(null);
     this.adjust(null);
-    this.pip(null);
     this.pressure(null);
     this.wind(null);
     this.eye(null);
@@ -413,18 +409,6 @@ export class Hud {
       b.onpointerleave = stop;
       b.onpointercancel = stop;
     }
-  }
-
-  pip(r: PipRect | null): void {
-    this.pipFrame.hidden = !r;
-    if (!r) return;
-    const b = 4;
-    Object.assign(this.pipFrame.style, {
-      left: `${r.x - b}px`,
-      top: `${r.y - b}px`,
-      width: `${r.w + b * 2}px`,
-      height: `${r.h + b * 2}px`,
-    });
   }
 
   /** How close the tackle is, 0..1, and what to do about it. */

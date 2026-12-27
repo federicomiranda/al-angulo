@@ -125,7 +125,7 @@ export interface Echo {
   note?: string;
 }
 
-class RingTarget {
+export class RingTarget {
   readonly mesh: Mesh<TorusGeometry, MeshStandardMaterial>;
   hit = false;
   private t = Math.random() * TAU;

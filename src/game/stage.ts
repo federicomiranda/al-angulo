@@ -1,9 +1,10 @@
-import { Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { Plane, Raycaster, Vector2, Vector3, type Group, type WebGLRenderer } from 'three';
 import type { Toy } from '../actors/toy';
 import { Synth } from '../audio/synth';
 import { Director, portraitShot } from '../camera/director';
-import { Engine, isTouch } from '../core/engine';
+import { Engine } from '../core/engine';
 import { clamp, damp, v3, type V3 } from '../core/math';
+import { GRAPHICS } from '../core/profile';
 import { Effects } from '../fx/particles';
 import { Keys, actionOf } from '../input/keys';
 import { PointerInput } from '../input/pointer';
@@ -19,6 +20,7 @@ import { stadiumById } from '../world/themes';
 import { BALLS } from './data/shop';
 import { KickControl } from './plays/control';
 import { HeaderControl } from './plays/header';
+import { makeProps } from './props';
 
 /** Thrown into every pending wait when the player leaves a match. */
 export class Cancelled extends Error {
@@ -36,6 +38,15 @@ interface Waiter {
 
 export interface Scenelet {
   update(dt: number, real: number): void;
+}
+
+/** Share of the grass and of the fans left at each step of quality. */
+const GRASS = [1, 0.75, 0.5, 0.3, 0.15];
+const FANS = [1, 1, 0.8, 0.6, 0.4];
+
+interface Ground {
+  stadium: Stadium;
+  pitch: Pitch;
 }
 
 const GOAL_PLANE = new Plane(new Vector3(0, 0, 1), 0);
@@ -79,14 +90,18 @@ export class Stage {
   private readonly ray = new Raycaster();
   private readonly ndc = new Vector2();
   private readonly shown = v3();
+  private readonly spot = new Vector3();
   private fanColors: readonly string[] = ['#39b6ff', '#ffffff', '#ffd02e'];
+  /** Every ground visited so far. Going back to one takes no time. */
+  private readonly grounds = new Map<string, Ground>();
+  private props: Group | null = null;
 
-  constructor(canvas: HTMLCanvasElement, ui: HTMLElement, opts: { muted: boolean; stadium: string; ball: string }) {
-    this.engine = new Engine(canvas);
+  constructor(renderer: WebGLRenderer, ui: HTMLElement, opts: { muted: boolean; stadium: string; ball: string }) {
+    this.engine = new Engine(renderer);
     this.director = new Director(this.engine.camera);
     this.audio = new Synth(opts.muted);
     this.hud = new Hud(ui);
-    this.input = new PointerInput(canvas);
+    this.input = new PointerInput(renderer.domElement);
     this.strikeBall = new StrikeBall(this.engine);
     this.control = new KickControl(this);
     this.heading = new HeaderControl(this);
@@ -96,23 +111,42 @@ export class Stage {
     this.setBall(opts.ball);
     this.ball.onEvent = (e) => this.handleBall(e);
     this.engine.onFrame = (dt) => this.update(dt);
-    this.engine.onQuality = (q) => {
-      this.pitch.setDensity([1, 0.75, 0.5, 0.3, 0.15][q] ?? 0.15);
-      this.stadium.crowd.mesh.count = Math.floor(this.stadium.crowd.mesh.instanceMatrix.count * (q > 2 ? 0.6 : 1));
-    };
+    this.engine.onQuality = () => this.thin();
   }
 
   setStadium(id: string): void {
     if (this.stadium?.spec.id === id) return;
-    this.stadium?.dispose();
-    this.pitch?.dispose();
+    const { scene } = this.engine;
+    if (this.stadium) scene.remove(this.stadium.group, this.pitch.group);
     const spec = stadiumById(id);
-    this.stadium = new Stadium(spec, isTouch ? 0.78 : 0.9);
-    this.pitch = new Pitch(spec.theme, isTouch ? 1300 : 2200);
-    this.engine.scene.add(this.stadium.group, this.pitch.group);
+    let ground = this.grounds.get(spec.id);
+    if (!ground) {
+      ground = { stadium: new Stadium(spec, GRAPHICS.crowd), pitch: new Pitch(spec.theme, GRAPHICS.tufts) };
+      this.grounds.set(spec.id, ground);
+    }
+    this.stadium = ground.stadium;
+    this.pitch = ground.pitch;
+    scene.add(this.stadium.group, this.pitch.group);
     this.engine.applyTheme(spec.theme);
     this.goal.setNight(spec.theme.night);
     this.stadium.setFans(this.fanColors);
+    this.thin();
+  }
+
+  /** Brings the grass and the stands down to the quality in use. */
+  private thin(): void {
+    const { quality } = this.engine;
+    this.pitch.setDensity(GRASS[quality]!);
+    this.stadium.thin(FANS[quality]!);
+  }
+
+  /**
+   * Compiles one of everything that will show up later. The group is never on
+   * the pitch, but it has to stay: it keeps the shaders alive between plays.
+   */
+  async warmUp(): Promise<void> {
+    this.props ??= makeProps();
+    await this.engine.warmUp(this.props, this.strikeBall);
   }
 
   setBall(id: string): void {
@@ -138,7 +172,7 @@ export class Stage {
   }
 
   clearToys(): void {
-    for (const t of [...this.toys]) this.removeToy(t);
+    for (const t of this.toys) this.removeToy(t);
   }
 
   // Time ------------------------------------------------------------------
@@ -289,14 +323,14 @@ export class Stage {
     this.pitch.update(real);
     this.stadium.update(real);
 
-    if (this.waiters.length) {
-      const ready: Waiter[] = [];
-      this.waiters = this.waiters.filter((w) => {
-        w.left -= w.real ? real : dt;
-        if (w.left > 0) return true;
-        ready.push(w);
-        return false;
-      });
+    let due = false;
+    for (const w of this.waiters) {
+      w.left -= w.real ? real : dt;
+      due ||= w.left <= 0;
+    }
+    if (due) {
+      const ready = this.waiters.filter((w) => w.left <= 0);
+      this.waiters = this.waiters.filter((w) => w.left > 0);
       for (const w of ready) w.resolve();
     }
   }
@@ -361,7 +395,7 @@ export class Stage {
   // Screen <-> world --------------------------------------------------------
 
   toScreen(x: number, y: number, z: number): { x: number; y: number } {
-    const v = new Vector3(x, y, z).project(this.engine.camera);
+    const v = this.spot.set(x, y, z).project(this.engine.camera);
     return { x: ((v.x + 1) / 2) * this.engine.width, y: ((1 - v.y) / 2) * this.engine.height };
   }
 
@@ -374,13 +408,13 @@ export class Stage {
   pickGoal(x: number, y: number, z = 0): V3 | null {
     this.aimRay(x, y);
     GOAL_PLANE.constant = -z;
-    const p = this.ray.ray.intersectPlane(GOAL_PLANE, new Vector3());
+    const p = this.ray.ray.intersectPlane(GOAL_PLANE, this.spot);
     return p ? { x: p.x, y: p.y, z: p.z } : null;
   }
 
   pickGround(x: number, y: number): V3 | null {
     this.aimRay(x, y);
-    const p = this.ray.ray.intersectPlane(GROUND, new Vector3());
+    const p = this.ray.ray.intersectPlane(GROUND, this.spot);
     return p ? { x: p.x, y: p.y, z: p.z } : null;
   }
 

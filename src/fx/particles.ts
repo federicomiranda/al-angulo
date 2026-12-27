@@ -17,6 +17,7 @@ import {
 import { pick, range, type V3 } from '../core/math';
 import { AimArrow } from './aimArrow';
 import { HawkEye } from './hawkEye';
+import { edges } from './ribbon';
 
 const MAX = 520;
 const FIRE = ['#ffdf5a', '#ffb02e', '#ff7a1f', '#ff4a1f', '#e02a12'];
@@ -54,11 +55,19 @@ export class Particles {
 
   private spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, w: number, h: number, life: number, drag: number, grav: number, color: string): void {
     const i = this.next;
+    const k = i * 3;
     this.next = (this.next + 1) % MAX;
-    this.p.set([x, y, z], i * 3);
-    this.v.set([vx, vy, vz], i * 3);
-    this.r.set([range(0, 6), range(0, 6), range(-9, 9)], i * 3);
-    this.s.set([w, h], i * 2);
+    this.p[k] = x;
+    this.p[k + 1] = y;
+    this.p[k + 2] = z;
+    this.v[k] = vx;
+    this.v[k + 1] = vy;
+    this.v[k + 2] = vz;
+    this.r[k] = range(0, 6);
+    this.r[k + 1] = range(0, 6);
+    this.r[k + 2] = range(-9, 9);
+    this.s[i * 2] = w;
+    this.s[i * 2 + 1] = h;
     this.life[i] = life;
     this.drag[i] = drag;
     this.grav[i] = grav;
@@ -141,7 +150,9 @@ const TRAIL = 26;
 /** Ribbon behind the ball that always faces the camera. */
 export class Trail {
   readonly mesh: Mesh<BufferGeometry, MeshBasicMaterial>;
+  /** Newest first. Points that fall off the tail are used again at the head. */
   private readonly pts: Vector3[] = [];
+  private readonly spare: Vector3[] = [];
   private readonly pos = new Float32Array(TRAIL * 6);
   private readonly col = new Float32Array(TRAIL * 8);
   private readonly dir = new Vector3();
@@ -159,14 +170,14 @@ export class Trail {
     const idx: number[] = [];
     for (let i = 0; i < TRAIL - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
     g.setIndex(idx);
-    this.mesh = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide }));
+    this.mesh = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true }));
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.mesh.renderOrder = 3;
   }
 
   start(strength: number, color = '#ffffff', width = 0.12): void {
-    this.pts.length = 0;
+    this.drop(0);
     this.emitting = true;
     this.tint(strength, color, width);
   }
@@ -182,8 +193,13 @@ export class Trail {
     this.emitting = false;
   }
 
+  /** Shortens the ribbon to its first `n` points. */
+  private drop(n: number): void {
+    while (this.pts.length > n) this.spare.push(this.pts.pop()!);
+  }
+
   clear(): void {
-    this.pts.length = 0;
+    this.drop(0);
     this.emitting = false;
     this.mesh.visible = false;
   }
@@ -192,10 +208,10 @@ export class Trail {
     if (this.emitting && moving) {
       const last = this.pts[0];
       if (!last || Math.hypot(last.x - p.x, last.y - p.y, last.z - p.z) > 0.12) {
-        this.pts.unshift(new Vector3(p.x, p.y, p.z));
-        if (this.pts.length > TRAIL) this.pts.pop();
+        this.drop(TRAIL - 1);
+        this.pts.unshift((this.spare.pop() ?? new Vector3()).set(p.x, p.y, p.z));
       }
-    } else if (!this.emitting) this.pts.pop();
+    } else if (!this.emitting) this.drop(Math.max(0, this.pts.length - 1));
     const n = this.pts.length;
     this.mesh.visible = n > 2;
     if (n <= 2) return;
@@ -207,10 +223,8 @@ export class Trail {
       this.side.crossVectors(this.dir, this.view).normalize();
       const k = 1 - i / (n - 1);
       const w = this.width * Math.max(0, k);
-      this.pos.set([a.x + this.side.x * w, a.y + this.side.y * w, a.z + this.side.z * w, a.x - this.side.x * w, a.y - this.side.y * w, a.z - this.side.z * w], i * 6);
       const alpha = i < n ? Math.min(1, Math.max(0, k) * k * 0.6 * this.strength) : 0;
-      const { r, g, b: bl } = this.color;
-      this.col.set([r, g, bl, alpha, r, g, bl, alpha], i * 8);
+      edges(this.pos, this.col, i, a, this.side, w, this.color.r, this.color.g, this.color.b, alpha);
     }
     this.mesh.geometry.getAttribute('position').needsUpdate = true;
     this.mesh.geometry.getAttribute('color').needsUpdate = true;

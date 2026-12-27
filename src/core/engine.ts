@@ -15,66 +15,70 @@ import {
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
-  WebGLRenderer,
+  type Object3D,
   type Texture,
+  type WebGLRenderer,
 } from 'three';
 import type { Theme } from '../world/themes';
+import { Adaptive } from './adaptive';
 import { clamp } from './math';
-
-export const isTouch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-
-export interface PipRect {
-  /** CSS pixels from the top-left corner. */
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+import { GRAPHICS, STEPS } from './profile';
 
 /** Renderer, lights and frame loop, with resolution that adapts to the device. */
 export class Engine {
-  readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(50, 1, 0.1, 420);
-  readonly pipCamera = new PerspectiveCamera(30, 1, 0.1, 420);
   readonly sun = new DirectionalLight('#ffffff', 3);
   readonly hemi = new HemisphereLight('#ffffff', '#88cc66', 1.2);
-  pip: PipRect | null = null;
   /** Drawn on top of everything, in screen pixels: the close-up of the ball. */
   overlay: { scene: Scene; camera: OrthographicCamera } | null = null;
   width = 1;
   height = 1;
   onFrame: (dt: number) => void = () => {};
   onResize: () => void = () => {};
-  /** Lowest quality step reached: the stage thins out grass and fans with it. */
+  /** Quality step in use: the stage thins out grass and fans with it. */
   onQuality: (level: number) => void = () => {};
+  /** The video card took the picture away (false), or gave it back (true). */
+  onContext: (ok: boolean) => void = () => {};
 
-  private ratio: number;
-  private readonly maxRatio: number;
-  private quality = 0;
-  private slowFrames = 0;
-  private measured = 0;
+  private readonly adaptive = new Adaptive(STEPS - 1);
   private last = 0;
-  private env: Texture | null = null;
+  /** Reflections of every sky seen so far. */
+  private readonly envs = new Map<Theme, Texture>();
+  private theme: Theme | null = null;
+  private readonly fog = new Fog('#ffffff');
   private running = false;
+  private lost = false;
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.maxRatio = Math.min(devicePixelRatio || 1, 2);
-    this.ratio = this.maxRatio;
-    const r = this.renderer;
+  constructor(readonly renderer: WebGLRenderer) {
+    const r = renderer;
     r.outputColorSpace = SRGBColorSpace;
     r.toneMapping = NeutralToneMapping;
     r.shadowMap.enabled = true;
     r.shadowMap.type = PCFShadowMap;
-    const size = isTouch ? 1536 : 2048;
+    const { size, radius } = GRAPHICS.shadow;
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(size, size);
-    this.sun.shadow.radius = isTouch ? 1.6 : 2;
+    this.sun.shadow.radius = radius;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.025;
     this.scene.add(this.sun, this.sun.target, this.hemi);
+    this.scene.fog = this.fog;
     this.focusShadows(0, 9, 16);
+    // Three listens first: it holds its breath, and starts over when the context is back.
+    r.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.lost = true;
+      this.onContext(false);
+    });
+    r.domElement.addEventListener('webglcontextrestored', () => {
+      // What was painted straight on the video card is gone for good.
+      for (const t of this.envs.values()) t.dispose();
+      this.envs.clear();
+      if (this.theme) this.applyTheme(this.theme);
+      this.lost = false;
+      this.onContext(true);
+    });
     addEventListener('resize', () => this.resize());
     addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
     this.resize();
@@ -88,7 +92,13 @@ export class Engine {
     return this.aspect < 0.9;
   }
 
+  /** Pixels drawn per CSS pixel. */
+  get ratio(): number {
+    return GRAPHICS.ratios[this.adaptive.level]!;
+  }
+
   applyTheme(t: Theme): void {
+    this.theme = t;
     this.sun.color.set(t.sun);
     this.sun.intensity = t.sunPower;
     this.sunDir = t.sunDir;
@@ -96,10 +106,11 @@ export class Engine {
     this.hemi.groundColor.set(t.hemiGround);
     this.hemi.intensity = t.hemiPower;
     this.renderer.toneMappingExposure = t.exposure;
-    this.scene.fog = new Fog(new Color(t.horizon), ...t.haze);
-    this.env?.dispose();
-    this.env = this.buildEnvironment(t);
-    this.scene.environment = this.env;
+    this.fog.color.set(t.horizon);
+    [this.fog.near, this.fog.far] = t.haze;
+    let env = this.envs.get(t);
+    if (!env) this.envs.set(t, (env = this.buildEnvironment(t)));
+    this.scene.environment = env;
     this.scene.environmentIntensity = t.env;
     this.focusShadows(this.focusAt.x, this.focusAt.z, this.focusAt.size);
   }
@@ -146,7 +157,7 @@ export class Engine {
     lamp.position.set(...t.sunDir).normalize().multiplyScalar(8);
     s.add(dome, lamp);
     const pmrem = new PMREMGenerator(this.renderer);
-    const tex = pmrem.fromScene(s, 0.03).texture;
+    const tex = pmrem.fromScene(s, 0.03, 0.1, 100, { size: GRAPHICS.env }).texture;
     pmrem.dispose();
     for (const m of [dome, lamp]) {
       m.geometry.dispose();
@@ -159,10 +170,11 @@ export class Engine {
     const w = innerWidth;
     const h = innerHeight;
     if (!w || !h) return;
+    // The bars of the browser come and go: a new buffer only when the size is new.
+    if (w === this.width && h === this.height && this.renderer.getPixelRatio() === this.ratio) return;
     this.width = w;
     this.height = h;
-    this.renderer.setPixelRatio(this.ratio);
-    this.renderer.setSize(w, h, false);
+    this.renderer.setDrawingBufferSize(w, h, this.ratio);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.onResize();
@@ -177,7 +189,11 @@ export class Engine {
       requestAnimationFrame(tick);
       const raw = (now - this.last) / 1000;
       this.last = now;
-      this.adapt(raw);
+      if (this.lost) return;
+      if (!document.hidden && this.adaptive.frame(raw)) {
+        this.onQuality(this.adaptive.level);
+        this.resize();
+      }
       this.onFrame(clamp(raw, 0, 0.05));
       this.render();
     };
@@ -191,14 +207,13 @@ export class Engine {
   render(): void {
     const { renderer: r } = this;
     r.render(this.scene, this.camera);
-    this.renderPip();
     this.renderOverlay();
   }
 
   private renderOverlay(): void {
     const { overlay, renderer: r } = this;
     if (!overlay) return;
-    overlay.scene.environment = this.env;
+    overlay.scene.environment = this.scene.environment;
     r.shadowMap.autoUpdate = false;
     r.autoClear = false;
     r.clearDepth();
@@ -207,36 +222,22 @@ export class Engine {
     r.shadowMap.autoUpdate = true;
   }
 
-  private renderPip(): void {
-    const { renderer: r } = this;
-    if (!this.pip) return;
-    const { x, y, w, h } = this.pip;
-    this.pipCamera.aspect = w / h;
-    this.pipCamera.updateProjectionMatrix();
-    r.shadowMap.autoUpdate = false;
-    r.setScissorTest(true);
-    r.setScissor(x, this.height - y - h, w, h);
-    r.setViewport(x, this.height - y - h, w, h);
-    r.render(this.scene, this.pipCamera);
-    r.setScissorTest(false);
-    r.setViewport(0, 0, this.width, this.height);
-    r.shadowMap.autoUpdate = true;
+  /**
+   * Compiles whatever the game will need later on, so that no kick waits for
+   * it. The props have to stay alive: the last one to go takes its shader along.
+   */
+  async warmUp(props: Object3D, overlay: NonNullable<Engine['overlay']>): Promise<void> {
+    overlay.scene.environment = this.scene.environment;
+    await Promise.all([this.renderer.compileAsync(props, this.camera, this.scene), this.renderer.compileAsync(overlay.scene, overlay.camera)]);
   }
 
-  /** Drops resolution (then detail) when frames keep missing the budget. */
-  private adapt(dt: number): void {
-    if (dt > 0.25 || document.hidden) return;
-    this.measured++;
-    if (this.measured < 90) return;
-    if (dt > 1 / 48) this.slowFrames++;
-    if (this.measured < 210) return;
-    const share = this.slowFrames / 120;
-    this.measured = 60;
-    this.slowFrames = 0;
-    if (share < 0.45 || this.quality >= 4) return;
-    this.quality++;
-    this.ratio = Math.max(1, this.maxRatio * [1, 0.8, 0.66, 0.55, 0.5][this.quality]!);
-    this.onQuality(this.quality);
-    this.resize();
+  /** Compiles what is on stage right now, so that the first frame comes out whole. */
+  async curtainUp(): Promise<void> {
+    await this.renderer.compileAsync(this.scene, this.camera);
+  }
+
+  /** Quality step in use, 0 being the best. */
+  get quality(): number {
+    return this.adaptive.level;
   }
 }

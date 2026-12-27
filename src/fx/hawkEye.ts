@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, Mesh, MeshBasicMaterial, RingGeometry, Vector3, type Camera } from 'three';
 import type { V3 } from '../core/math';
 import { BALL_R, BAR_Y, POST_X } from '../physics/constants';
+import { edges } from './ribbon';
 
 /** Points of the ribbon, spread evenly along the flight. */
 const N = 72;
@@ -33,7 +34,7 @@ export class HawkEye {
     for (let i = 0; i < N - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
     this.geo.setIndex(idx);
     const paint = (opacity: number, depthTest: boolean): MeshBasicMaterial =>
-      new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity, depthTest, depthWrite: false, side: DoubleSide, fog: false, toneMapped: false });
+      new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity, depthTest, depthWrite: false, side: DoubleSide, forceSinglePass: true, fog: false, toneMapped: false });
     // Solid in the open and faint behind a wall, so the eye never loses it.
     for (const m of [paint(0.32, false), paint(0.95, true)]) {
       const mesh = new Mesh(this.geo, m);
@@ -41,7 +42,7 @@ export class HawkEye {
       mesh.renderOrder = 4;
       this.group.add(mesh);
     }
-    const flat = (): MeshBasicMaterial => new MeshBasicMaterial({ transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, side: DoubleSide, fog: false, toneMapped: false });
+    const flat = (): MeshBasicMaterial => new MeshBasicMaterial({ transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, side: DoubleSide, forceSinglePass: true, fog: false, toneMapped: false });
     this.ring = new Mesh(new RingGeometry(BALL_R * 1.75, BALL_R * 2.35, 40), flat());
     this.core = new Mesh(new RingGeometry(0, BALL_R * 0.95, 32), flat());
     this.ring.renderOrder = this.core.renderOrder = 5;
@@ -92,14 +93,12 @@ export class HawkEye {
       this.side.crossVectors(this.dir, this.view).normalize();
       // As wide on the screen at the goal as at the boot.
       const w = 0.012 + far * 0.0034;
-      this.pos.set([p.x + this.side.x * w, p.y + this.side.y * w, p.z + this.side.z * w, p.x - this.side.x * w, p.y - this.side.y * w, p.z - this.side.z * w], i * 6);
       // A pulse of light travels to the goal along the line.
       const beat = (i / N - ((this.t * 0.9) % 1) + 1) % 1;
       const glow = beat > 0.86 ? (beat - 0.86) / 0.14 : 0;
       const { r, g, b } = LINE;
       const a = Math.min(1, i / 5) * 0.92 * fade;
-      const c = [r + (1 - r) * glow, g + (1 - g) * glow, b + (1 - b) * glow, a];
-      this.col.set([...c, ...c], i * 8);
+      edges(this.pos, this.col, i, p, this.side, w, r + (1 - r) * glow, g + (1 - g) * glow, b + (1 - b) * glow, a);
     }
     this.geo.getAttribute('position').needsUpdate = true;
     this.geo.getAttribute('color').needsUpdate = true;

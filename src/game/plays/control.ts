@@ -1,4 +1,4 @@
-import { isTouch } from '../../core/engine';
+import { isTouch } from '../../core/profile';
 import { clamp, type V3 } from '../../core/math';
 import {
   MIN_POWER,

@@ -1,5 +1,5 @@
 import type { App } from '../../app';
-import { isTouch } from '../../core/engine';
+import { isTouch } from '../../core/profile';
 import { BALLS } from '../../game/data/shop';
 import type { SaveData } from '../../game/save';
 import { ballIcon } from '../../world/ballSkin';

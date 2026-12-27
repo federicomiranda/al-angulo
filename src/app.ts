@@ -1,4 +1,5 @@
-import { isTouch } from './core/engine';
+import type { WebGLRenderer } from 'three';
+import { isTouch } from './core/profile';
 import { Cancelled, Stage } from './game/stage';
 import { BOOTS, EYE_PRICE } from './game/data/shop';
 import { coinsFor, type FeatId } from './game/feats';
@@ -37,9 +38,9 @@ export class App {
   private asking = 0;
   private wiping = false;
 
-  constructor(canvas: HTMLCanvasElement, ui: HTMLElement) {
+  constructor(renderer: WebGLRenderer, ui: HTMLElement) {
     const { data } = this.save;
-    this.stage = new Stage(canvas, ui, { muted: data.muted, stadium: data.equipped.stadium, ball: data.equipped.ball });
+    this.stage = new Stage(renderer, ui, { muted: data.muted, stadium: data.equipped.stadium, ball: data.equipped.ball });
     this.pauseBtn = button(icon('pause'), { cls: 'round pause', aria: 'Pausa', onTap: () => this.pause() });
     this.pauseBtn.hidden = true;
     ui.append(this.pauseBtn, this.layer, this.curtain);
@@ -61,6 +62,7 @@ export class App {
           d.eyes = Math.max(0, d.eyes - 1);
         }),
     };
+    this.stage.engine.onContext = (ok) => this.blackout(!ok);
     addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (this.guide) this.closeControls();
@@ -72,6 +74,26 @@ export class App {
       if (document.hidden && this.playing && !this.pausePanel) this.pause();
     });
   }
+
+  /** The video card has let go of the game, or has it again. Meanwhile everything stands still. */
+  private blackout(dark: boolean): void {
+    this.darkness?.remove();
+    this.darkness = null;
+    if (!dark) {
+      void this.stage.warmUp();
+      // Nobody should find the ball already in the air.
+      if (this.playing) this.pause();
+      return;
+    }
+    const again = button('Recargar', { cls: 'sol', onTap: () => location.reload() });
+    again.hidden = true;
+    this.darkness = h('div.fatal.dark', { role: 'alert' }, h('h2', 'Se cortó la luz'), h('p', 'Ya la volvemos a prender.'), again);
+    this.layer.append(this.darkness);
+    setTimeout(() => {
+      again.hidden = false;
+    }, 4000);
+  }
+  private darkness: HTMLElement | null = null;
 
   /** Shows a screen and resolves with whatever the player chose on it. */
   ask<T>(build: (done: (value: T) => void) => HTMLElement): Promise<T> {
@@ -121,10 +143,7 @@ export class App {
     this.syncPlay();
     this.burn();
     if (on) this.menu.leave();
-    else {
-      this.stage.hud.top.replaceChildren();
-      this.stage.engine.pip = null;
-    }
+    else this.stage.hud.top.replaceChildren();
   }
 
   /** The keyboard and the pause button only work when nothing is open on top of the pitch. */

@@ -68,6 +68,10 @@ export const guardSkill = (level: number): { speed: number; reaction: number; le
 });
 
 /** A ball higher than this goes over a runner's head. */
+/** A little arrow lying on the grass. */
+export const runArrow = (): Mesh<ConeGeometry, MeshBasicMaterial> =>
+  new Mesh(new ConeGeometry(0.2, 0.52, 3), new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, depthWrite: false }));
+
 const HEAD_Y = 2.12;
 const GUARD_Y = 1.86;
 /** Faster than this, nobody kills it with one touch. */
@@ -178,7 +182,7 @@ export class PassPlay implements Scenelet {
       const len = Math.hypot(b.x - a.x, b.z - a.z);
       const yaw = Math.atan2(b.x - a.x, b.z - a.z);
       while (left < len) {
-        const m = new Mesh(new ConeGeometry(0.2, 0.52, 3), new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, depthWrite: false }));
+        const m = runArrow();
         m.rotation.x = Math.PI / 2;
         m.scale.z = 0.08;
         const holder = new Group();

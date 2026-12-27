@@ -10,24 +10,13 @@ export default defineConfig({
       registerType: 'autoUpdate',
       // src/pwa.ts registers it: it decides when a new version may reload the page.
       injectRegister: false,
-      includeAssets: ['icons/*.png'],
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,woff2,png}'],
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
-        // The page itself comes from the network first, so a new deploy shows up on the very next visit.
-        // Offline, or with a hopeless connection, the stored copy answers.
-        directoryIndex: null,
-        navigateFallback: null,
-        runtimeCaching: [
-          {
-            urlPattern: ({ request }) => request.mode === 'navigate',
-            handler: 'NetworkFirst',
-            options: { cacheName: 'pagina', networkTimeoutSeconds: 3, precacheFallback: { fallbackURL: 'index.html' } },
-          },
-        ],
-      },
+      // Our own worker, src/sw.js: network first for the page, one cache per build for the rest.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.js',
+      injectManifest: { globPatterns: ['**/*.{js,css,html,woff2,png}'] },
+      // The pattern above already takes them.
+      includeManifestIcons: false,
       manifest: {
         id: './',
         name: 'Al Ángulo',

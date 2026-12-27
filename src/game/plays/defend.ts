@@ -1,10 +1,10 @@
 import { Vector3 } from 'three';
 import { KeeperBody } from '../../actors/keeper';
 import { KICKS, KICK_CONTACT } from '../../actors/pose';
-import { Toy, randomLook, type Look } from '../../actors/toy';
+import { Toy, randomLook, type HairStyle, type Look } from '../../actors/toy';
 import { cornerShot, keeperShot, portraitShot } from '../../camera/director';
-import { isTouch } from '../../core/engine';
-import { clamp, copy3, damp, gauss, lerp, pick, range, smooth, v3 } from '../../core/math';
+import { isTouch } from '../../core/profile';
+import { clamp, copy3, gauss, lerp, pick, range, smooth, v3 } from '../../core/math';
 import { spinVector, type KickStyle } from '../../input/kick';
 import { zoneOfKey } from '../../input/keys';
 import type { SwipePoint } from '../../input/pointer';
@@ -57,12 +57,15 @@ export const zoneCenter = (z: ZoneId): { x: number; y: number } => {
   return { x: -COLS[col]! * 2.55, y: z < 3 ? (col === 1 ? 2.15 : 1.95) : col === 1 ? 0.45 : 0.42 };
 };
 
+/** Metres that the panels stick out over the bar and under the line on an upright screen, for the thumb. */
+const TALL = 0.95;
+
 /** Corners of a panel on the goal plane, clockwise from the top left of the screen. */
-const panelCorners = (z: ZoneId): [number, number][] => {
+const panelCorners = (z: ZoneId, extra: number): [number, number][] => {
   const cut = [HALF_W, SPLIT_X, -SPLIT_X, -HALF_W];
   const col = z % 3;
   const [l, r] = [cut[col]!, cut[col + 1]!];
-  const [top, low] = z < 3 ? [BAR_Y, SPLIT_Y] : [SPLIT_Y, 0];
+  const [top, low] = z < 3 ? [BAR_Y + extra, SPLIT_Y] : [SPLIT_Y, -extra];
   return [
     [l, top],
     [r, top],
@@ -81,8 +84,11 @@ const DIVE_SPEED = 6.4;
 const REFLEX = 9.6;
 /** Diving this long before the kick is committing: a good kicker will see it. */
 const WAY_EARLY = -0.8;
-/** How much of the player's own keeper is seen while the kicker is still to be read. */
-const GHOST = 0.42;
+/** The kicker is far away, and small on a phone: the body speaks louder than a real one would. */
+const LOUD = { near: 1.35, far: 1.9 };
+/** Seen from behind the net, a tall haircut would hide the ball, or hide itself behind the crossbar. */
+const FLAT: readonly HairStyle[] = ['corto', 'rapado', 'pelado', 'largo', 'gorra'];
+const combed = (look: Look): Look => (FLAT.includes(look.style) ? look : { ...look, style: 'corto', headband: null });
 /** While a finger is this fresh, a swipe still redirects the dive. */
 const REDIRECT = 0.17;
 
@@ -155,16 +161,16 @@ export class DefendPlay implements Scenelet {
   onOutcome: ((r: DefendResult) => Echo | void) | null = null;
   private echo: Echo = {};
   private readonly reach: number;
-  /** Opacity of the keeper: see-through until the dive. */
-  private veil = 1;
+  /** Size of the screen the panels were last drawn for. */
+  private drawn = '';
 
   constructor(
     private readonly stage: Stage,
     private readonly setup: DefendSetup,
   ) {
-    this.kicker = stage.addToy(new Toy(setup.shooter, 0));
-    this.keeper = stage.addToy(new Toy(randomLook(setup.keeperKit, 1, { gloves: '#ffffff', hero: true }), 1));
-    this.body = new KeeperBody(this.keeper);
+    this.kicker = stage.addToy(new Toy(combed(setup.shooter), 0));
+    this.keeper = stage.addToy(new Toy(combed(randomLook(setup.keeperKit, 1, { gloves: '#ffffff', hero: true })), 1));
+    this.body = new KeeperBody(this.keeper, 'keeperLow');
     this.reach = this.body.span = setup.reach ?? 1;
   }
 
@@ -233,7 +239,7 @@ export class DefendPlay implements Scenelet {
     kicker.mood = 'smile';
     kicker.brow = 0.9;
     kicker.gaze.x = kicker.gaze.y = 0;
-    kicker.twist.hips = kicker.twist.spine = kicker.twist.lean = 0;
+    this.relax();
     kicker.play('focus').snap();
     this.chooseShot();
     stage.pitch.focus(0, 6.5);
@@ -254,7 +260,12 @@ export class DefendPlay implements Scenelet {
     this.style = high ? pick(['seco', 'colocado'] as const) : pick(['seco', 'rasante', 'colocado'] as const);
   }
 
-  /** Behind a net that all but disappears, with a close-up of the kicker. */
+  private relax(): void {
+    const { twist } = this.kicker;
+    twist.hips = twist.spine = twist.lean = twist.head = 0;
+  }
+
+  /** Behind a net that all but disappears, with the kicker right in front. */
   private goToGoal(hint: string | null): void {
     const { stage } = this;
     const { engine, hud } = stage;
@@ -264,12 +275,7 @@ export class DefendPlay implements Scenelet {
     stage.director.set(keeperShot(engine), 0.7);
     hud.hint(hint);
     this.hinted = hint === keepHint(this.setup.mode()) ? this.setup.mode() : null;
-    const w = Math.round(engine.portrait ? Math.min(250, engine.width * 0.58, engine.height * 0.27) : clamp(engine.width * 0.15, 120, 190));
-    // Lying down it has to fit over the crossbar.
-    const hgt = Math.round(engine.portrait ? w * 0.92 : Math.min(w * 0.86, engine.height * 0.27 - 18));
-    engine.pip = { x: engine.portrait ? Math.round((engine.width - w) / 2) : engine.width - w - 88, y: engine.portrait ? 116 : 14, w, h: hgt };
-    hud.pip(engine.pip);
-    this.framePip();
+    this.drawn = '';
     stage.input.use({
       start: (x, y) => this.onPress(x, y),
       move: (p) => this.onSwipe(p),
@@ -294,10 +300,6 @@ export class DefendPlay implements Scenelet {
   /** Gives the net and the stand behind it back to the other cameras. */
   private openNet(): void {
     const { stage } = this;
-    stage.engine.pip = null;
-    stage.hud.pip(null);
-    this.veil = 1;
-    this.keeper.fade(1);
     stage.stadium.behindGoal.visible = true;
     stage.goal.setNetOpacity(0.92);
   }
@@ -489,11 +491,6 @@ export class DefendPlay implements Scenelet {
   update(dt: number): void {
     const { stage, body } = this;
     this.t += dt;
-    if (stage.engine.pip) {
-      // Out of the way of the ball until the dive, then all there.
-      this.veil = damp(this.veil, this.zone === null ? GHOST : 0.9, 9, dt);
-      this.keeper.fade(this.veil);
-    }
     if (this.phase === 'wait') this.drawPanels();
     if (this.phase === 'run') this.updateRun();
     if (this.phase === 'flight' || this.phase === 'after') this.flight += dt;
@@ -515,7 +512,6 @@ export class DefendPlay implements Scenelet {
       body.grip(stage.ball.p, this.handL, this.handR);
       copy3(stage.ball.prev, stage.ball.p);
     }
-    if (stage.engine.pip) this.framePip();
   }
 
   /** Run-up with whatever the kicker lets out: eyes, hips and trunk. */
@@ -528,13 +524,15 @@ export class DefendPlay implements Scenelet {
     const T = this.runTime;
     const k = clamp(t / T);
     // The kicker faces -z, so its own left (+gaze) is world -x.
-    const looking = tells.glance !== 0 && k > tells.glanceAt && k < tells.glanceAt + 0.16;
+    const looking = tells.glance !== 0 && k > tells.glanceAt && k < tells.glanceAt + 0.2;
     kicker.gaze.x = looking ? -tells.glance * 0.85 : 0;
     kicker.gaze.y = looking ? 0.1 : -0.7;
-    const hips = clamp((k - 0.62) / 0.3) * tells.hipsShow;
+    kicker.twist.head = looking ? -tells.glance * 0.8 : 0;
+    const loud = this.stage.engine.portrait ? LOUD.far : LOUD.near;
+    const hips = clamp((k - 0.62) / 0.3) * tells.hipsShow * loud;
     kicker.twist.hips = -tells.hips * 0.55 * hips;
     kicker.twist.spine = -tells.hips * 0.2 * hips;
-    kicker.twist.lean = (tells.lean < 0 ? -0.24 : 0.16) * clamp((k - 0.72) / 0.24) * tells.hipsShow;
+    kicker.twist.lean = (tells.lean < 0 ? -0.24 : 0.16) * clamp((k - 0.72) / 0.24) * tells.hipsShow * loud;
 
     // Curved approach that ends with the plant foot next to the ball.
     const ease = k < 0.1 ? 0 : (k - 0.1) / 0.9;
@@ -553,19 +551,15 @@ export class DefendPlay implements Scenelet {
     if (this.t >= this.kickAt) this.launch();
   }
 
-  private framePip(): void {
-    const cam = this.stage.engine.pipCamera;
-    const p = this.kicker.group.position;
-    cam.fov = 30;
-    cam.position.set(p.x * 0.75, 1.3, p.z - 4.5);
-    cam.lookAt(p.x, 0.98, p.z);
-    cam.updateMatrixWorld();
-  }
-
   /** Thin lines over the goal: enough to choose, never in the way. */
   private drawPanels(): void {
     const { stage } = this;
+    const { width, height, portrait } = stage.engine;
     const { script, mark, mode } = this.setup;
+    // Once the camera is in place, the lines stay where they are.
+    const key = stage.director.still ? `${mode()} ${width} ${height} ${this.zone}` : '';
+    if (key && key === this.drawn) return;
+    this.drawn = key;
     const lit = mark && script && this.zone === null ? script : null;
     // Changed from the pause menu, right in the middle of a penalty.
     if (this.hinted && this.hinted !== mode() && this.zone === null) stage.hud.hint(keepHint((this.hinted = mode())));
@@ -574,7 +568,7 @@ export class DefendPlay implements Scenelet {
       if (this.zone === null) stage.hud.diveSpot(lit && stage.toScreen(lit.x, lit.y, 0), true);
     } else {
       if (this.zone === null) stage.hud.diveSpot(null);
-      stage.hud.panels(([0, 1, 2, 3, 4, 5] as ZoneId[]).map((z) => panelCorners(z).map(([x, y]) => stage.toScreen(x, y, 0))), !isTouch, lit && zoneOf(lit.x, lit.y));
+      stage.hud.panels(([0, 1, 2, 3, 4, 5] as ZoneId[]).map((z) => panelCorners(z, portrait ? TALL : 0).map(([x, y]) => stage.toScreen(x, y, 0))), !isTouch, lit && zoneOf(lit.x, lit.y));
     }
     if (this.zone !== null) this.showDive();
   }
@@ -591,11 +585,8 @@ export class DefendPlay implements Scenelet {
     this.stopInput();
     hud.panels(null);
     hud.diveSpot(null);
-    // The close-up has done its job, and the shout needs the room.
-    stage.engine.pip = null;
-    hud.pip(null);
     stage.fx.trail.stop();
-    kicker.twist.hips = kicker.twist.spine = kicker.twist.lean = 0;
+    this.relax();
     if (r.outcome === 'gol') {
       hud.toast(call('against'), 'miss', this.zone === null ? 'Te quedaste parado' : this.missNote(r));
       audio.gasp();

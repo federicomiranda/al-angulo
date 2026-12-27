@@ -1,5 +1,6 @@
 import type { Texture } from 'three';
 import type { Kit } from '../game/data/teams';
+import { GRAPHICS } from '../core/profile';
 import { canvas, toTexture } from './textures';
 
 type Ctx = CanvasRenderingContext2D;
@@ -158,7 +159,7 @@ function paintPanel(ctx: Ctx, ox: number, oy: number, u: number, panel: Panel, k
 
 /** The cloth of one player. Cells are drawn large, so their edges stay sharp up close. */
 export function kitTexture(kit: Kit, number: number, hero: boolean): Texture {
-  const u = hero ? 16 : 8;
+  const u = hero ? GRAPHICS.cloth.hero : GRAPHICS.cloth.rest;
   const { el, ctx } = canvas(ATLAS.w * u, ATLAS.h * u);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, el.width, el.height);
